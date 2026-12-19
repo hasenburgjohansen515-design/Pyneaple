@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 // Shared store code: settings, products, cart, coupons, watchlists and the Daily Drop.
 if (!isset($conn)) { http_response_code(404); exit; }
 
@@ -24,7 +24,7 @@ function settings($fresh = false) {
     static $s = null;
     if ($s === null || $fresh) {
         $s = ['schema' => '0', 'demo_loaded' => '', 'announce' => '', 'free_ship' => '25', 'ship_fee' => '4.99',
-            'return_days' => '60', 'delivery' => '', 'company' => '', 'email' => '', 'snow' => 'off', 'drop_on' => '1', 'coupons_on' => '1'];
+            'return_days' => '60', 'delivery' => '', 'company' => '', 'setup_error' => '', 'email' => '', 'snow' => 'off', 'drop_on' => '1', 'coupons_on' => '1'];
         foreach (rows('SELECT k, v FROM settings') as $r) $s[$r['k']] = $r['v'];
     }
     return $s;

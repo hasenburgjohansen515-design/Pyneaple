@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 require 'db-connect.php';
 $title = 'Help – Pyne'; include 'header.php'; $pr = drop_prizes(); $sum = max(1, array_sum(array_column($pr, 'weight'))); $mail = setting('email');
 ?>

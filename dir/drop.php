@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 require 'db-connect.php';
 require 'parts.php';
 $title = 'Daily Drop – Pyne'; $plain = true; include 'header.php';

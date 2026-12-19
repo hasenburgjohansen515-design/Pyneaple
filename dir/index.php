@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 require 'db-connect.php';
 $title = 'Pyne: electronics, home, toys, clothing and more';
 $cats = categories();
@@ -16,6 +16,8 @@ foreach (array_slice($cats, 0, 3) as $i => $c) {
     $ban[] = [['orange', 'grey', 'green'][$i], $c . ' from ' . money(min(array_column(find_products(['cat' => $c, 'sort' => 'low'], 0, 1), 'Price'))), implode(', ', array_slice(array_keys(subcats($c)), 0, 3)), 'category.php?cat=' . urlencode($c), 'Shop ' . mb_strtolower($c), $l];
     if (count($ban) === 3) break;
 }
+// A new store with no categories or sales yet still gets a banner.
+if (!$ban && $new) $ban[] = ['green', 'Just added', 'The newest items in the store', 'category.php', 'See everything', array_slice($new, 0, 3)];
 function quad($title, $items, $link, $text) {
     if (!$items) return '';
     $h = '<section class="box quad"><h2>' . e($title) . '</h2><div>';
@@ -25,8 +27,8 @@ function quad($title, $items, $link, $text) {
 include 'header.php';
 ?>
 <h1 class="vh">Pyne</h1>
-<div class="top3">
-<nav class="box side-c" aria-label="Categories"><h2>Categories</h2><?php foreach (array_slice($cats, 0, 9) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"><?= e($c) ?></a><?php endforeach; ?><a href="category.php">Everything</a></nav>
+<div class="top3<?= $cats ? '' : ' nocat' ?><?= $ban ? '' : ' noban' ?>">
+<?php if ($cats): ?><nav class="box side-c" aria-label="Categories"><h2>Categories</h2><?php foreach (array_slice($cats, 0, 9) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"><?= e($c) ?></a><?php endforeach; ?><a href="category.php">Everything</a></nav><?php endif; ?>
 <?php if ($ban): ?><section class="hero" id="hero" aria-roledescription="carousel" aria-label="Featured">
 <?php foreach ($ban as $i => $b): ?><div class="slide <?= $b[0] ?><?= $i ? '' : ' on' ?>"<?= $i ? ' inert' : '' ?>><div class="cap"><h2><?= e($b[1]) ?></h2><p><?= e($b[2]) ?></p><a class="btn" href="<?= e($b[3]) ?>"><?= e($b[4]) ?></a></div>
 <div class="bp"><?php foreach ($b[5] as $p): ?><a href="product.php?id=<?= (int)$p['ID'] ?>"><?= img(main_img($p), $p['Name'], true, $i ? '' : 'fetchpriority="high"') ?><b><?= money($p['Price']) ?></b></a><?php endforeach; ?></div></div><?php endforeach; ?>
@@ -44,7 +46,7 @@ include 'header.php';
 
 <div class="split">
 <section class="box newl2"><h2>Just added</h2><ol><?php foreach ($new as $p): ?><li><a href="product.php?id=<?= (int)$p['ID'] ?>"><?= img(main_img($p)) ?><span><?= e($p['Name']) ?><small><?= e($p['Subcat'] ?: $p['Category']) ?></small></span><b><?= money($p['Price']) ?></b></a></li><?php endforeach; ?></ol><a class="more" href="category.php">See all new items</a></section>
-<?= shelf('$20 and under', $cheap, 'category.php?max=20&sort=high') ?>
+<?= count($cheap) > 3 ? shelf('$20 and under', $cheap, 'category.php?max=20&sort=high') : shelf('Featured', array_slice($feed, 0, 12), 'category.php') ?>
 </div>
 
 <?= shelf('Recently viewed', $recent) ?>

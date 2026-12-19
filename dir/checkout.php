@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 require 'db-connect.php';
 require 'parts.php';
 if (!uid()) go('login.php?next=checkout.php');

@@ -1,8 +1,8 @@
-<?php /* build 6 */
+<?php /* build 7 */
 // Brings the database up to date by itself the first time a page loads after an update.
 // It only adds tables, columns and starter data. It never deletes anything.
 if (!isset($conn)) { http_response_code(404); exit; }
-const SCHEMA = 4;
+const SCHEMA = 5;
 
 function migrate() {
     global $conn;
@@ -30,20 +30,34 @@ function migrate() {
         "CREATE TABLE IF NOT EXISTS login_tries (ip VARCHAR(45) NOT NULL, at INT NOT NULL, KEY (ip, at))$cs",
     ];
     $cols = [
-        'products' => ['Market_Price DECIMAL(10,2) NULL', 'Gallery TEXT NULL', 'Options TEXT NULL', "Cond VARCHAR(40) NOT NULL DEFAULT 'New'", 'Demo TINYINT NOT NULL DEFAULT 0',
+        'products' => ['Description TEXT NULL', 'Image_URL VARCHAR(500) NULL', 'Category VARCHAR(100) NULL', 'Market_Price DECIMAL(10,2) NULL', 'Gallery TEXT NULL', 'Options TEXT NULL', "Cond VARCHAR(40) NOT NULL DEFAULT 'New'", 'Demo TINYINT NOT NULL DEFAULT 0',
             "Brand VARCHAR(80) NOT NULL DEFAULT ''", "SKU VARCHAR(60) NOT NULL DEFAULT ''", "Subcat VARCHAR(80) NOT NULL DEFAULT ''", 'Features TEXT NULL', 'Specs TEXT NULL', 'In_Box TEXT NULL', 'Size_Chart TEXT NULL',
             'Stock INT NULL', 'Ship_Min INT NOT NULL DEFAULT 0', 'Ship_Max INT NOT NULL DEFAULT 0', "Ships_From VARCHAR(80) NOT NULL DEFAULT ''", "Warranty VARCHAR(300) NOT NULL DEFAULT ''", "Return_Note VARCHAR(300) NOT NULL DEFAULT ''", "Safety VARCHAR(500) NOT NULL DEFAULT ''",
             'Cost DECIMAL(10,2) NULL', "Supplier_URL VARCHAR(500) NOT NULL DEFAULT ''"],
         'orders' => ['discount DECIMAL(10,2) NOT NULL DEFAULT 0', "coupon_label VARCHAR(80) NOT NULL DEFAULT ''", "tracking VARCHAR(120) NOT NULL DEFAULT ''"],
         'order_items' => ["opt VARCHAR(200) NOT NULL DEFAULT ''", "image VARCHAR(500) NOT NULL DEFAULT ''"],
     ];
-    $ok = true;
-    foreach ($sql as $q) if (!$conn->query($q)) { $ok = false; error_log('Pyne migrate: ' . $conn->error); }
+    $ok = true; $why = '';
+    $try = function ($q) use ($conn, &$ok, &$why) { if ($conn->query($q)) return true; $ok = false; $why = $why ?: $conn->error; error_log('Pyne setup: ' . $conn->error); return false; };
+    foreach ($sql as $q) $try($q);
+    // Tables made by hand can differ from what the store expects, so line them up first. No data is removed.
+    foreach (['products' => 'ID', 'users' => 'id'] as $t => $key) {
+        $info = rows("SHOW COLUMNS FROM $t"); $names = array_map('strtolower', array_column($info, 'Field'));
+        $auto = null; $pri = null;
+        foreach ($info as $c) { if (stripos($c['Extra'], 'auto_increment') !== false) $auto = $c; if ($c['Key'] === 'PRI') $pri = $c; }
+        if (!in_array('id', $names, true)) {
+            if ($auto) $try("ALTER TABLE $t CHANGE `{$auto['Field']}` $key {$auto['Type']} NOT NULL AUTO_INCREMENT");
+            else $try("ALTER TABLE $t ADD COLUMN $key INT NOT NULL AUTO_INCREMENT" . ($pri ? " UNIQUE" : ' PRIMARY KEY') . ' FIRST');
+        } elseif (!$auto) $try("ALTER TABLE $t MODIFY $key INT NOT NULL AUTO_INCREMENT" . ($pri ? (strtolower($pri['Field']) === 'id' ? '' : ', ADD UNIQUE (' . $key . ')') : ', ADD PRIMARY KEY (' . $key . ')'));
+        // Any other required column without a default would block new rows, so make it optional.
+        foreach ($info as $c) if ($c['Null'] === 'NO' && $c['Default'] === null && stripos($c['Extra'], 'auto_increment') === false && $c['Key'] !== 'PRI' && !in_array(strtolower($c['Field']), ['id', 'username', 'email', 'password_hash'], true)) $try("ALTER TABLE $t MODIFY `{$c['Field']}` {$c['Type']} NULL");
+    }
+    $conn->query('ALTER TABLE products CONVERT TO CHARACTER SET utf8mb4');
     foreach ($cols as $t => $list) {
         $have = array_map('strtolower', array_column(rows("SHOW COLUMNS FROM $t"), 'Field'));
         foreach ($list as $c) {
             if (in_array(strtolower(strtok($c, ' ')), $have, true)) continue;
-            if (!$conn->query("ALTER TABLE $t ADD COLUMN $c")) { $ok = false; error_log('Pyne migrate: ' . $conn->error); }
+            $try("ALTER TABLE $t ADD COLUMN $c");
         }
     }
     if ($ok) {
@@ -61,8 +75,11 @@ function migrate() {
             ] as $c) run('INSERT INTO coupons (label,kind,value,min_sub,days,source,weight) VALUES (?,?,?,?,?,?,?)', 'ssddisi', $c);
         }
         // If the samples file is still uploading, leave the version alone so the next visit tries again.
-        if (setting('demo_loaded') === 'removed' || load_demo() >= 0) set_setting('schema', (string)SCHEMA);
+        $left = setting('demo_loaded') === 'removed' ? 0 : load_demo();
+        if ($left >= 0 && (setting('demo_loaded') === 'removed' || row('SELECT ID FROM products WHERE Demo=1 LIMIT 1'))) set_setting('schema', (string)SCHEMA);
+        else $why = $left < 0 ? 'the sample products file hasn’t finished uploading' : ($GLOBALS['db_error'] ?: 'the sample products didn’t save');
     }
+    if (setting('setup_error') !== $why) set_setting('setup_error', $why);
     $conn->query("DO RELEASE_LOCK('pyne_migrate')");
 }
 

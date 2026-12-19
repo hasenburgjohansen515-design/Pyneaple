@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 // Set $title (and optionally $q, $cat, $plain) before including this file.
 $title = $title ?? 'Pyne'; $q = $q ?? ''; $cat = $cat ?? ''; $cats = categories(); $cc = cart_count(); $sc = count(saved_ids());
 ?>
@@ -46,4 +46,5 @@ $title = $title ?? 'Pyne'; $q = $q ?? ''; $cat = $cat ?? ''; $cats = categories(
 <ul><?php foreach (array_slice(subcats($c), 0, 8, true) as $sb => $n): ?><li><a href="category.php?cat=<?= urlencode($c) ?>&amp;sub=<?= urlencode($sb) ?>"><?= e($sb) ?></a></li><?php endforeach; ?><li><a href="category.php?cat=<?= urlencode($c) ?>">See all</a></li></ul></section><?php endforeach; ?>
 </div></div>
 </div></header>
+<?php if (setting('setup_error') !== ''): ?><div class="setup" role="status">Store setup isn’t finished: <?= e(setting('setup_error')) ?>. It tries again on every visit.</div><?php endif; ?>
 <main id="main">

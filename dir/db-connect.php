@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 // Connects to the database, keeps its tables up to date, and loads the shared store code.
 // If a page crashes, show a readable message (and reload by itself) instead of a blank error.
 // The usual cause is opening the site while a push is still copying files.
@@ -32,6 +32,7 @@ if ($conn->connect_error) {
 $conn->set_charset('utf8mb4');
 
 // Run a prepared query and return all rows.
+$db_error = '';
 function rows($sql, $types = '', $args = []) {
     global $conn;
     $st = $conn->prepare($sql);
@@ -48,9 +49,10 @@ function row($sql, $types = '', $args = []) { return rows($sql, $types, $args)[0
 function run($sql, $types = '', $args = []) {
     global $conn;
     $st = $conn->prepare($sql);
-    if (!$st) return -1;
+    if (!$st) { $GLOBALS['db_error'] = $conn->error; return -1; }
     if ($args) $st->bind_param($types, ...$args);
     $n = $st->execute() ? $st->affected_rows : -1;
+    if ($n < 0) $GLOBALS['db_error'] = $st->error;
     $st->close();
     return $n;
 }

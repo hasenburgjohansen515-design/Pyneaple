@@ -1,4 +1,4 @@
-<?php /* build 6 */
+<?php /* build 7 */
 require 'db-connect.php';
 $msg = ''; $bad = false; $plain = true;
 if (isset($_POST['admin_pw'])) {
