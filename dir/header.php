@@ -1,4 +1,4 @@
-<?php
+<?php /* build 4 */
 // Set $title (and optionally $q, $cat, $plain) before including this file.
 $title = $title ?? 'Pyne'; $q = $q ?? ''; $cat = $cat ?? ''; $cats = categories(); $cc = cart_count(); $sc = count(saved_ids());
 ?>

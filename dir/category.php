@@ -1,4 +1,4 @@
-<?php
+<?php /* build 4 */
 require 'db-connect.php';
 $f = filters_from_get(); $q = $f['q']; $cat = $f['cat'];
 $total = find_products($f, 0, 1, true); $items = find_products($f, 0, 24);

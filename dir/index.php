@@ -1,4 +1,4 @@
-<?php
+<?php /* build 4 */
 require 'db-connect.php';
 $title = 'Pyne – Shop everything';
 $deals = find_products(['sort' => 'deals', 'sale' => '1'], 0, 12);

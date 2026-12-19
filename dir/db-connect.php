@@ -1,5 +1,16 @@
-<?php
+<?php /* build 4 */
 // Connects to the database, keeps its tables up to date, and loads the shared store code.
+// If a page crashes, show a readable message (and reload by itself) instead of a blank error.
+// The usual cause is opening the site while a push is still copying files.
+register_shutdown_function(function () {
+    $x = error_get_last();
+    if (!$x || !in_array($x['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) return;
+    while (ob_get_level()) ob_end_clean();
+    if (!headers_sent()) { http_response_code(503); header('Retry-After: 30'); header('Content-Type: text/html; charset=utf-8'); }
+    $m = preg_replace('#(/[^\s/:]+)+/#', '', strtok($x['message'], "\n"));
+    echo '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="30"><title>Pyne is updating</title><body style="font:18px/1.5 system-ui;background:#0f4c45;color:#fff;display:grid;place-content:center;min-height:90vh;text-align:center;padding:24px"><h1>Pyne is updating</h1><p>This page will try again in 30 seconds.</p><p style="opacity:.7;font-size:14px">' . htmlspecialchars(substr($m, 0, 220) . ' [' . basename($x['file']) . ' line ' . $x['line'] . ', PHP ' . PHP_VERSION . ']') . '</p>';
+});
+ob_start();   // hold the page until it's complete, so a crash never shows half of one
 date_default_timezone_set('America/Chicago');
 if (session_status() === PHP_SESSION_NONE) {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');

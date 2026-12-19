@@ -1,4 +1,4 @@
-<?php
+<?php /* build 4 */
 require 'db-connect.php';
 $next = safe_next($_POST['next'] ?? ($_GET['next'] ?? 'index.php'));
 if (uid()) go($next);

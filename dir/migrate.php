@@ -1,4 +1,4 @@
-<?php
+<?php /* build 4 */
 // Brings the database up to date by itself the first time a page loads after an update.
 // It only adds tables, columns and starter data. It never deletes anything.
 if (!isset($conn)) { http_response_code(404); exit; }

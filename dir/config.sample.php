@@ -1,4 +1,4 @@
-<?php
+<?php /* build 4 */
 // Copy this file to config.local.php ON THE SERVER and fill it in.
 // config.local.php is in .gitignore, so your password never goes to GitHub.
 define('DB_HOST', 'sql306.infinityfree.com');
