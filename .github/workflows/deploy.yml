@@ -4,11 +4,18 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+# Never run two uploads at once.
+concurrency:
+  group: deploy-website
+  cancel-in-progress: false
 
 jobs:
   web-deploy:
     name: Deploying Latest Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Get latest code
         uses: actions/checkout@v4
@@ -20,12 +27,9 @@ jobs:
           if [ -n "$empty" ]; then echo "These files are empty (unsaved in VS Code?):"; echo "$empty"; exit 1; fi
           find dir -name '*.php' -print0 | xargs -0 -n1 php -l
 
-      - name: Sync files via FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ftpupload.net
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          port: 21
-          server-dir: /pyneaple.com/htdocs/
-          local-dir: ./dir/
+      # Sends each file, checks that it arrived, and tries again if it didn't.
+      - name: Upload and check every file
+        run: python3 .github/deploy.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
