@@ -1,6 +1,6 @@
 <?php
-session_start();
+require 'db-connect.php';
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_ok()) go('account.php');
 $_SESSION = [];
 session_destroy();
-header('Location: index.php');
-exit;
+go('index.php');

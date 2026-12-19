@@ -1,3 +1,5 @@
 dir/config.local.php
+dir/uploads/*
+!dir/uploads/.htaccess
 *.lock
 __pycache__/

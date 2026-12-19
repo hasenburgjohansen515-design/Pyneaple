@@ -1,77 +1,56 @@
 <?php
 require 'db-connect.php';
 $title = 'Pyne – Shop everything';
-$cats = categories();
-$deals = rows("SELECT * FROM products WHERE Market_Price > Price ORDER BY (1 - Price / Market_Price) DESC LIMIT 12");
-$all = rows("SELECT * FROM products ORDER BY ID DESC LIMIT 24");
-$recent = [];
-if (!empty($_SESSION['recent'])) {
-    $ids = array_slice($_SESSION['recent'], 0, 8);
-    $by = [];
-    foreach (rows('SELECT * FROM products WHERE ID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', str_repeat('i', count($ids)), $ids) as $r) $by[$r['ID']] = $r;
-    foreach ($ids as $i) if (isset($by[$i])) $recent[] = $by[$i];
-}
-$maxOff = $deals ? max(array_map('discount', $deals)) : 0;
+$deals = find_products(['sort' => 'deals', 'sale' => '1'], 0, 12);
+$recent = array_values(by_ids(array_slice($_SESSION['recent'] ?? [], 0, 10)));
+$feed = find_products(['sort' => 'foryou'], 0, 12);
+$cps = collectible();
+$top = $deals ? max(array_map('discount', $deals)) : 0;
+$winter = in_array((int)date('n'), [11, 12], true);
+$to = function ($c) { return in_array($c, categories(), true) ? 'category.php?cat=' . urlencode($c) : 'category.php'; };
 $slides = [
-    ['New arrivals, fresh finds', 'Browse everything we just added.', 'See what\'s new', 'category.php', '🎁', '#0f4c45,#1f8a70'],
-    [$maxOff ? "Top deals, up to $maxOff% off" : 'Top deals', 'Our biggest price drops right now.', 'Shop deals', 'category.php?sort=deals', '🏷️', '#b23a00,#ff8a1f'],
-    [($cats[0] ?? 'Everything') . ', all in one place', 'Compare, pick, and check out in minutes.', 'Shop ' . ($cats[0] ?? 'now'), 'category.php' . ($cats ? '?cat=' . urlencode($cats[0]) : ''), '🛍️', '#4b2a7b,#a05bd6'],
-    ['Free shipping on orders $25+', 'Create an account and check out faster.', 'Join Pyne', 'register.php', '📦', '#12304f,#2f80c9'],
+    ['gift', 'dark', $winter ? 'Gifts worth unwrapping' : 'Finds worth keeping', 'Toys, tech and warm things, from people who hate overpaying.', 'Shop gifts', $winter ? 'index.php#gifts' : 'category.php'],
+    ['desk', 'light', $top ? "Up to $top% off your new setup" : 'Build your new setup', 'Keyboards, lamps and speakers that look good switched off, too.', 'Shop electronics', $to('Electronics')],
+    ['room', 'light', 'Make the room yours', 'Chairs, lamps and small things that change a whole corner.', 'Shop home', $to('Home')],
 ];
 include 'header.php';
 ?>
-<section class="hero">
-<aside class="side" aria-label="Categories">
-<?php foreach (array_slice($cats, 0, 10) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"><?= e($c) ?></a><?php endforeach; ?>
-</aside>
-<div class="car" id="car">
+<h1 class="vh">Pyne</h1>
+<section class="hero" id="hero" aria-roledescription="carousel" aria-label="Featured">
 <?php foreach ($slides as $i => $s): ?>
-<div class="slide <?= $i ? '' : 'on' ?>" style="background:linear-gradient(120deg,<?= $s[5] ?>)"><div><h2><?= e($s[0]) ?></h2><p><?= e($s[1]) ?></p><a class="btn" href="<?= e($s[3]) ?>"><?= e($s[2]) ?></a></div><div class="em"><?= $s[4] ?></div></div>
+<div class="slide <?= $s[1] ?> s-<?= $s[0] ?><?= $i ? '' : ' on' ?>"<?= $i ? ' inert' : '' ?>><img <?= $i ? 'loading="lazy"' : 'fetchpriority="high"' ?> src="assets/img/hero-<?= $s[0] ?>.webp" srcset="assets/img/hero-<?= $s[0] ?>-s.webp 1000w, assets/img/hero-<?= $s[0] ?>.webp 2000w" sizes="(max-width:700px) 180vw, 100vw" alt="" width="2000" height="860">
+<div class="cap"><h2><?= e($s[2]) ?></h2><p><?= e($s[3]) ?></p><a class="btn big" href="<?= e($s[5]) ?>"><?= e($s[4]) ?></a></div></div>
 <?php endforeach; ?>
-<button class="arr l" aria-label="Previous slide">‹</button><button class="arr r" aria-label="Next slide">›</button>
-<div class="dots"></div>
-</div>
-<div class="mini">
-<div class="box">
-<?php if (!empty($_SESSION['uid'])): ?>
-<h3>Hi, <?= e($_SESSION['username']) ?></h3><a class="btn" href="cart.php" style="display:block;text-align:center">View your cart</a>
-<?php else: ?>
-<h3>Sign in for faster checkout</h3><a class="btn" href="login.php" style="display:block;text-align:center">Sign in / Register</a>
-<?php endif; ?>
-</div>
-<div class="box"><h3>Shop by category</h3><div class="g">
-<?php foreach (array_slice($cats, 0, 4) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"><span><?= emoji_for($c) ?></span><?= e($c) ?></a><?php endforeach; ?>
-</div></div>
-</div>
+<div class="hc"><button type="button" data-h="-1" aria-label="Previous slide"><?= icon('left') ?></button><div class="hd"></div><button type="button" data-h="1" aria-label="Next slide"><?= icon('right') ?></button></div>
 </section>
 
-<?php if (!$all): ?>
-<section class="sec"><div class="sh"><h2>No products yet</h2></div><p>Add products from the <a href="admin.php"><u>admin page</u></a>, or import your products.json there.</p></section>
-<?php else: ?>
+<nav class="scales" aria-label="Shop by category">
+<?php foreach (array_slice($cats, 0, 8) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"><span><?= img(category_img($c)) ?></span><?= e($c) ?></a><?php endforeach; ?>
+</nav>
 
-<?php if ($deals): ?>
-<section class="sec"><div class="sh"><h2><span class="bolt">⚡</span> Top deals</h2><a href="category.php?sort=deals">See all</a></div>
-<button class="sa l" aria-label="Scroll left">‹</button><button class="sa r" aria-label="Scroll right">›</button>
-<div class="row"><?php foreach ($deals as $p) echo card($p); ?></div></section>
+<?php if ($cps): ?>
+<section class="coupons rv"><div class="sh"><div><h2>Coupons to collect</h2><p>Tap to save one to your account. The best one is applied in your cart.</p></div><a class="more" href="coupons.php">Your coupons</a></div>
+<div class="tickets"><?php foreach ($cps as $c) echo ticket_html($c) . 'Good for ' . (int)$c['days'] . ' days</small></div><button type="button" class="btn" data-collect="' . (int)$c['id'] . '"' . ($c['have'] ? ' disabled' : '') . '>' . ($c['have'] ? 'Collected' : 'Collect') . '</button></div>'; ?></div></section>
 <?php endif; ?>
 
+<?= shelf('Today’s best deals', $deals, 'category.php?sort=deals', 'See all deals') ?>
+
+<section class="gifts rv" id="gifts"><div class="gt"><h2>Gift ideas by budget</h2><p>Start with what you want to spend. We’ll show what fits.</p></div>
+<div class="gb"><?php foreach ([15, 25, 40, 75] as $i => $b): $g = row('SELECT * FROM products WHERE Price<=? AND Price>? ORDER BY (Image_URL LIKE \'assets/%\') DESC, Price DESC LIMIT 1', 'dd', [$b, [0, 15, 25, 40][$i]]); if (!$g) continue; ?>
+<a href="category.php?gift=1&amp;max=<?= $b ?>"><?= img(main_img($g)) ?><b>Under $<?= $b ?></b></a><?php endforeach; ?></div></section>
+
 <div class="tiles">
-<?php foreach (array_slice($cats, 0, 4) as $c): ?>
-<div class="tile"><h3><?= e($c) ?></h3><div class="g">
-<?php foreach (rows('SELECT * FROM products WHERE Category=? ORDER BY ID DESC LIMIT 4', 's', [$c]) as $p): ?>
-<a href="product.php?id=<?= (int)$p['ID'] ?>" title="<?= e($p['Name']) ?>"><?= thumb($p) ?></a>
-<?php endforeach; ?></div>
-<a class="lk" href="category.php?cat=<?= urlencode($c) ?>">Shop <?= e($c) ?></a></div>
+<?php foreach (array_slice($cats, 0, 4) as $c): $l = find_products(['cat' => $c, 'sort' => 'foryou'], 0, 4); ?>
+<section class="tile rv"><h2><?= e($c) ?></h2><div><?php foreach ($l as $p): ?><a href="product.php?id=<?= (int)$p['ID'] ?>"><span class="im"><?= img(main_img($p), $p['Name']) ?></span><b><?= money($p['Price']) ?></b></a><?php endforeach; ?></div><a class="more" href="category.php?cat=<?= urlencode($c) ?>">Shop <?= e(mb_strtolower($c)) ?></a></section>
 <?php endforeach; ?>
 </div>
 
-<?php if ($recent): ?>
-<section class="sec"><div class="sh"><h2>Recently viewed</h2></div>
-<button class="sa l" aria-label="Scroll left">‹</button><button class="sa r" aria-label="Scroll right">›</button>
-<div class="row"><?php foreach ($recent as $p) echo card($p); ?></div></section>
+<?php if (setting('drop_on') === '1'): ?>
+<section class="dropband rv"><div><h2>A free play, every day</h2><p>Shake a pine cone and a coupon falls out. Keep a streak for seven days and you get an extra play.</p><a class="btn big" href="drop.php" data-open="drop">Play the Daily Drop</a></div><div class="dbc" aria-hidden="true"><img src="assets/img/cone.webp" alt="" width="600" height="600" loading="lazy"><img src="assets/img/cone.webp" alt="" width="600" height="600" loading="lazy"><img src="assets/img/cone.webp" alt="" width="600" height="600" loading="lazy"></div></section>
 <?php endif; ?>
 
-<section class="sec"><div class="sh"><h2>Picked for you</h2><a href="category.php">See all</a></div>
-<div class="grid"><?php foreach ($all as $p) echo card($p); ?></div></section>
-<?php endif; ?>
+<?= shelf('Recently viewed', $recent) ?>
+
+<section class="feed"><div class="sh"><h2><?= recent_categories() ? 'Picked for you' : 'More to explore' ?></h2></div>
+<div class="grid" data-feed="sort=foryou" data-from="<?= count($feed) ?>"><?= cards($feed) ?></div><noscript><a class="btn" href="category.php">See everything</a></noscript></section>
 <?php include 'footer.php'; ?>

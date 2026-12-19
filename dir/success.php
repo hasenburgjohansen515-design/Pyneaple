@@ -1,22 +1,13 @@
 <?php
 require 'db-connect.php';
-if (empty($_SESSION['uid'])) go('login.php');
-$id = (int)($_GET['id'] ?? 0);
-$o = rows('SELECT * FROM orders WHERE id=? AND user_id=?', 'ii', [$id, (int)$_SESSION['uid']])[0] ?? null;
-if (!$o) go('index.php');
-$lines = rows('SELECT * FROM order_items WHERE order_id=?', 'i', [$id]);
-$title = 'Order placed – Pyne';
-include 'header.php';
+require 'parts.php';
+if (!uid()) go('login.php');
+$o = row('SELECT * FROM orders WHERE id=? AND user_id=?', 'ii', [(int)get('id'), uid()]); if (!$o) go('account.php');
+$lines = rows('SELECT * FROM order_items WHERE order_id=?', 'i', [(int)$o['id']]);
+$title = 'Order placed – Pyne'; $plain = true; include 'header.php';
 ?>
-<section class="sec narrow">
-<div class="sh"><h2>Thanks, your order is in</h2></div>
-<p class="flash ok">Order #<?= (int)$o['id'] ?> is saved and marked <?= e($o['status']) ?>.</p>
-<div class="box sum">
-<?php foreach ($lines as $l): ?><p><span><?= e($l['name']) ?> × <?= (int)$l['qty'] ?></span><span><?= money($l['price'] * $l['qty']) ?></span></p><?php endforeach; ?>
-<p><span>Shipping</span><span><?= $o['shipping'] > 0 ? money($o['shipping']) : 'Free' ?></span></p>
-<p class="tot"><span>Total</span><span><?= money($o['total']) ?></span></p>
-<p class="st">Ships to <?= e($o['ship_name']) ?>, <?= e($o['ship_address']) ?>, <?= e($o['ship_city']) ?>, <?= e($o['ship_state']) ?> <?= e($o['ship_zip']) ?></p>
-</div>
-<p style="margin-top:14px"><a class="btn" href="index.php">Keep shopping</a></p>
-</section>
+<div class="page thin done"><div class="tick"><?= icon('check') ?></div><h1>Thanks, <?= e(strtok($o['ship_name'], ' ')) ?>. Your order is in.</h1><p>Order #<?= (int)$o['id'] ?> is going to <?= e($o['ship_address']) ?>, <?= e($o['ship_city']) ?>, <?= e($o['ship_state']) ?> <?= e($o['ship_zip']) ?>. This was a test order, so nothing was charged.</p>
+<div class="panel"><ul class="lines mini"><?php foreach ($lines as $l): ?><li><span class="lt"><?= img(ok_img($l['image']) ?: FILLER) ?></span><div class="li"><?= e($l['name']) ?><small><?= e(($l['opt'] ? $l['opt'] . ', ' : '') . 'qty ' . $l['qty']) ?></small></div><b class="lp"><?= money($l['price'] * $l['qty']) ?></b></li><?php endforeach; ?></ul>
+<?= sums(['sub' => $o['subtotal'], 'ship' => $o['shipping'], 'off' => $o['discount'], 'coupon' => ['label' => $o['coupon_label']], 'total' => $o['total']]) ?></div>
+<p class="acts2"><a class="btn big" href="index.php">Keep shopping</a><a class="btn ghost big" href="account.php">See your orders</a></p></div>
 <?php include 'footer.php'; ?>

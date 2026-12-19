@@ -1,0 +1,76 @@
+<?php
+// Brings the database up to date by itself the first time a page loads after an update.
+// It only adds tables, columns and starter data. It never deletes anything.
+if (!isset($conn)) { http_response_code(404); exit; }
+const SCHEMA = 2;
+
+function migrate() {
+    global $conn;
+    $lock = row("SELECT GET_LOCK('pyne_migrate', 20) AS ok");
+    $conn->query("CREATE TABLE IF NOT EXISTS settings (k VARCHAR(40) PRIMARY KEY, v TEXT) DEFAULT CHARSET=utf8mb4");
+    settings(true);
+    if ((int)setting('schema') >= SCHEMA) { $conn->query("DO RELEASE_LOCK('pyne_migrate')"); return; }
+
+    $cs = ' DEFAULT CHARSET=utf8mb4';
+    $sql = [
+        "CREATE TABLE IF NOT EXISTS products (ID INT AUTO_INCREMENT PRIMARY KEY, Name VARCHAR(255) NOT NULL, Price DECIMAL(10,2) NOT NULL, Description TEXT, Image_URL VARCHAR(500), Category VARCHAR(100))$cs",
+        "CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(50) NOT NULL UNIQUE, email VARCHAR(190) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)$cs",
+        "CREATE TABLE IF NOT EXISTS orders (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, ship_name VARCHAR(120) NOT NULL, ship_address VARCHAR(255) NOT NULL, ship_city VARCHAR(100) NOT NULL, ship_state VARCHAR(50) NOT NULL, ship_zip VARCHAR(20) NOT NULL, subtotal DECIMAL(10,2) NOT NULL, shipping DECIMAL(10,2) NOT NULL, total DECIMAL(10,2) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)$cs",
+        "CREATE TABLE IF NOT EXISTS order_items (id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, product_id INT NOT NULL, name VARCHAR(255) NOT NULL, price DECIMAL(10,2) NOT NULL, qty INT NOT NULL)$cs",
+        "ALTER TABLE orders CONVERT TO CHARACTER SET utf8mb4",
+        "ALTER TABLE order_items CONVERT TO CHARACTER SET utf8mb4",
+        "CREATE TABLE IF NOT EXISTS lists (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, name VARCHAR(60) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY (user_id))$cs",
+        "CREATE TABLE IF NOT EXISTS list_items (id INT AUTO_INCREMENT PRIMARY KEY, list_id INT NOT NULL, product_id INT NOT NULL, price_at DECIMAL(10,2) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY one (list_id, product_id))$cs",
+        "CREATE TABLE IF NOT EXISTS reviews (id INT AUTO_INCREMENT PRIMARY KEY, product_id INT NOT NULL, user_id INT NOT NULL, rating TINYINT NOT NULL, title VARCHAR(120) NOT NULL DEFAULT '', body TEXT, photo VARCHAR(200) NOT NULL DEFAULT '', bought VARCHAR(200) NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY one (product_id, user_id))$cs",
+        "CREATE TABLE IF NOT EXISTS coupons (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(80) NOT NULL, kind VARCHAR(5) NOT NULL, value DECIMAL(10,2) NOT NULL DEFAULT 0, min_sub DECIMAL(10,2) NOT NULL DEFAULT 0, days INT NOT NULL DEFAULT 30, source VARCHAR(10) NOT NULL, weight INT NOT NULL DEFAULT 0, active TINYINT NOT NULL DEFAULT 1)$cs",
+        "CREATE TABLE IF NOT EXISTS user_coupons (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, coupon_id INT NOT NULL, claim_key VARCHAR(40) NULL UNIQUE, expires_at DATETIME NOT NULL, used_at DATETIME NULL, order_id INT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY (user_id))$cs",
+        "CREATE TABLE IF NOT EXISTS drop_days (user_id INT NOT NULL, day DATE NOT NULL, plays INT NOT NULL DEFAULT 1, bonus INT NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))$cs",
+        "CREATE TABLE IF NOT EXISTS drop_state (user_id INT PRIMARY KEY, streak INT NOT NULL DEFAULT 0, last_day DATE NULL, agreed TINYINT NOT NULL DEFAULT 0)$cs",
+        "CREATE TABLE IF NOT EXISTS login_tries (ip VARCHAR(45) NOT NULL, at INT NOT NULL, KEY (ip, at))$cs",
+    ];
+    $cols = [
+        'products' => ['Market_Price DECIMAL(10,2) NULL', 'Gallery TEXT NULL', 'Options TEXT NULL', "Cond VARCHAR(40) NOT NULL DEFAULT 'New'", 'Demo TINYINT NOT NULL DEFAULT 0'],
+        'orders' => ['discount DECIMAL(10,2) NOT NULL DEFAULT 0', "coupon_label VARCHAR(80) NOT NULL DEFAULT ''", "tracking VARCHAR(120) NOT NULL DEFAULT ''"],
+        'order_items' => ["opt VARCHAR(200) NOT NULL DEFAULT ''", "image VARCHAR(500) NOT NULL DEFAULT ''"],
+    ];
+    $ok = true;
+    foreach ($sql as $q) if (!$conn->query($q)) { $ok = false; error_log('Pyne migrate: ' . $conn->error); }
+    foreach ($cols as $t => $list) {
+        $have = array_map('strtolower', array_column(rows("SHOW COLUMNS FROM $t"), 'Field'));
+        foreach ($list as $c) {
+            if (in_array(strtolower(strtok($c, ' ')), $have, true)) continue;
+            if (!$conn->query("ALTER TABLE $t ADD COLUMN $c")) { $ok = false; error_log('Pyne migrate: ' . $conn->error); }
+        }
+    }
+    if ($ok) {
+        if (!row('SELECT id FROM coupons LIMIT 1')) {
+            foreach ([
+                // label, kind (pct / amt / ship), value, minimum order, days valid, source, odds
+                ['5% off orders $20+', 'pct', 5, 20, 30, 'collect', 0],
+                ['$3 off orders $40+', 'amt', 3, 40, 30, 'collect', 0],
+                ['Free shipping on $15+', 'ship', 0, 15, 30, 'collect', 0],
+                ['5% off', 'pct', 5, 0, 14, 'drop', 50],
+                ['10% off orders $20+', 'pct', 10, 20, 14, 'drop', 25],
+                ['Free shipping', 'ship', 0, 0, 14, 'drop', 15],
+                ['$5 off orders $35+', 'amt', 5, 35, 14, 'drop', 8],
+                ['$10 off orders $60+', 'amt', 10, 60, 14, 'drop', 2],
+            ] as $c) run('INSERT INTO coupons (label,kind,value,min_sub,days,source,weight) VALUES (?,?,?,?,?,?,?)', 'ssddisi', $c);
+        }
+        if (setting('demo_loaded') === '') { load_demo(); set_setting('demo_loaded', '1'); }
+        set_setting('schema', (string)SCHEMA);
+    }
+    $conn->query("DO RELEASE_LOCK('pyne_migrate')");
+}
+
+// Sample products, so the store looks full until the real catalog is in. Removable in Admin > Settings.
+function load_demo() {
+    $data = json_decode((string)@file_get_contents(__DIR__ . '/assets/samples.json'), true);
+    if (!is_array($data)) return 0;
+    $n = 0;
+    foreach ($data as $p) {
+        if (row('SELECT ID FROM products WHERE Demo=1 AND Name=?', 's', [$p['name']])) continue;
+        $n += run('INSERT INTO products (Name,Price,Description,Image_URL,Category,Market_Price,Gallery,Options,Cond,Demo) VALUES (?,?,?,?,?,?,?,?,?,1)', 'sdsssdsss',
+            [$p['name'], $p['price'], $p['desc'], $p['image'], $p['cat'], $p['was'], implode("\n", $p['gallery']), json_encode($p['options'], JSON_UNESCAPED_UNICODE), 'New']) > 0 ? 1 : 0;
+    }
+    return $n;
+}

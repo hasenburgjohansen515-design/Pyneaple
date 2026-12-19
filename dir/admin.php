@@ -1,72 +1,136 @@
 <?php
 require 'db-connect.php';
-$msg = '';
+$msg = ''; $bad = false; $plain = true;
 if (isset($_POST['admin_pw'])) {
-    if (csrf_ok() && hash_equals(ADMIN_PASSWORD, $_POST['admin_pw'])) { session_regenerate_id(true); $_SESSION['admin'] = true; go('admin.php'); }
-    $msg = 'Wrong admin password.';
+    if (!csrf_ok()) $msg = 'Your session expired. Try again.';
+    elseif (too_many_tries()) $msg = 'Too many tries. Wait 15 minutes, then try again.';
+    elseif (is_string($_POST['admin_pw']) && hash_equals(ADMIN_PASSWORD, $_POST['admin_pw'])) { session_regenerate_id(true); $_SESSION['admin'] = true; go('admin.php'); }
+    else { count_try(); $msg = 'Wrong admin password.'; }
 }
 if (empty($_SESSION['admin'])) {
     $title = 'Admin – Pyne'; include 'header.php'; ?>
-<section class="sec narrow"><h2>Admin login</h2>
-<?php if ($msg): ?><p class="flash err" role="alert"><?= e($msg) ?></p><?php endif; ?>
-<form method="post" class="form"><?= csrf_field() ?><label>Admin password<input type="password" name="admin_pw" required></label><button class="btn">Log in</button></form></section>
+<div class="page thin"><h1>Admin sign in</h1><?php if ($msg): ?><p class="flash err" role="alert"><?= e($msg) ?></p><?php endif; ?>
+<form method="post" class="form"><?= csrf_field() ?><label>Admin password <input type="password" name="admin_pw" autocomplete="current-password" required></label><button class="btn big">Sign in</button></form></div>
 <?php include 'footer.php'; exit; }
 
-function add_product($name, $price, $desc, $img, $cat, $market) {
-    global $conn;
-    if ($name === '' || $price <= 0) return false;
-    if (rows('SELECT ID FROM products WHERE Name=? AND Price=?', 'sd', [$name, $price])) return false; // skip duplicates
-    $st = $conn->prepare('INSERT INTO products (Name, Price, Description, Image_URL, Category, Market_Price) VALUES (?,?,?,?,?,?)');
-    $st->bind_param('sdsssd', $name, $price, $desc, $img, $cat, $market);
-    return $st->execute();
-}
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['do'])) {
-    if (!csrf_ok()) $msg = 'Session expired. Refresh and try again.';
-    elseif ($_POST['do'] === 'add') {
-        $msg = add_product(trim($_POST['name']), (float)$_POST['price'], trim($_POST['description']), trim($_POST['image']), trim($_POST['category']), (float)$_POST['market'])
-            ? 'Product added.' : 'Not added (needs a name and price, and can\'t duplicate an existing product).';
-    } elseif ($_POST['do'] === 'delete') {
-        $st = $conn->prepare('DELETE FROM products WHERE ID=?'); $d = (int)$_POST['id']; $st->bind_param('i', $d); $st->execute(); $msg = 'Product deleted.';
-    } elseif ($_POST['do'] === 'import' && isset($_FILES['json']) && is_uploaded_file($_FILES['json']['tmp_name'])) {
-        $data = json_decode(file_get_contents($_FILES['json']['tmp_name']), true);
-        if (!is_array($data)) $msg = 'That file isn\'t valid JSON.';
-        else {
-            $n = 0;
-            foreach ($data as $r) {
-                $img = (string)($r['image_url'] ?? '');
-                if (stripos($img, 'example.com') !== false) $img = '';
-                $n += add_product(trim((string)($r['title'] ?? '')), (float)($r['price'] ?? 0), (string)($r['description'] ?? ''), $img, (string)($r['category'] ?? ''), (float)($r['regular_market_price'] ?? 0)) ? 1 : 0;
-            }
-            $msg = "Imported $n new product" . ($n === 1 ? '' : 's') . ' (duplicates skipped).';
+const STATUSES = ['pending', 'packed', 'shipped', 'delivered', 'cancelled'];
+$tab = get('tab', 12) ?: 'orders';
+function say($tab, $m, $extra = '') { $_SESSION['flash'] = $m; go('admin.php?tab=' . $tab . $extra); }
+// "Color: Forest #1d5a50 uploads/x.jpg | Cream #eef0ec" on each line becomes picker options, and back again.
+function parse_options($t) {
+    $out = [];
+    foreach (preg_split('/[\r\n]+/', $t) as $line) {
+        if (strpos($line, ':') === false) continue;
+        [$n, $vs] = explode(':', $line, 2); $vals = [];
+        foreach (explode('|', $vs) as $v) {
+            $o = []; $words = [];
+            foreach (preg_split('/\s+/', trim($v), -1, PREG_SPLIT_NO_EMPTY) as $w) { if (preg_match('/^#[0-9a-f]{3,8}$/i', $w)) $o['hex'] = $w; elseif (ok_img($w)) $o['img'] = $w; else $words[] = $w; }
+            $l = str_replace([',', ':'], '', implode(' ', $words)); if ($l !== '') $vals[] = ['label' => mb_substr($l, 0, 40)] + $o;
         }
+        $n = trim(str_replace([',', '[', ']'], '', $n)); if ($n !== '' && $vals) $out[] = ['name' => mb_substr($n, 0, 30), 'values' => $vals];
     }
+    return $out ? json_encode($out, JSON_UNESCAPED_UNICODE) : '';
 }
-$list = rows('SELECT * FROM products ORDER BY ID DESC');
+function show_options($p) { return implode("\n", array_map(function ($o) { return $o['name'] . ': ' . implode(' | ', array_map(function ($v) { return trim($v['label'] . ' ' . ($v['hex'] ?? '') . ' ' . ($v['img'] ?? '')); }, $o['values'])); }, options($p))); }
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['do'])) {
+    $do = post('do', 20); $id = (int)($_POST['id'] ?? 0);
+    if (!csrf_ok()) say($tab, 'Your session expired. Try again.');
+    if ($do === 'order') {
+        $st = post('status', 20); $was = row('SELECT status FROM orders WHERE id=?', 'i', [$id]);
+        if ($was && in_array($st, STATUSES, true)) {
+            run('UPDATE orders SET status=?, tracking=? WHERE id=?', 'ssi', [$st, post('tracking', 120), $id]);
+            if ($st === 'cancelled' && $was['status'] !== 'cancelled') run('UPDATE user_coupons SET used_at=NULL, order_id=NULL WHERE order_id=?', 'i', [$id]);
+        }
+        say('orders', "Order #$id saved.");
+    }
+    if ($do === 'save') {
+        $name = post('name', 255); $price = round((float)post('price'), 2);
+        if ($name === '' || $price <= 0) say('products', 'Not saved. A product needs a name and a price.');
+        $img = post('image', 500); $gal = array_filter(array_map('trim', preg_split('/[\r\n]+/', post('gallery', 4000))));
+        foreach ((array)($_FILES['photos']['tmp_name'] ?? []) as $i => $tmp) if ($tmp !== '') { $u = save_photo(['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]]); if ($u) { if ($img === '') $img = $u; else $gal[] = $u; } else $bad = true; }
+        $v = [$name, $price, post('description', 5000), $img, post('category', 100), max(0, (float)post('market')), implode("\n", $gal), parse_options(post('options', 4000)), post('cond', 40) ?: 'New'];
+        if ($id) run('UPDATE products SET Name=?,Price=?,Description=?,Image_URL=?,Category=?,Market_Price=?,Gallery=?,Options=?,Cond=?,Demo=0 WHERE ID=?', 'sdsssdsssi', array_merge($v, [$id]));
+        else { run('INSERT INTO products (Name,Price,Description,Image_URL,Category,Market_Price,Gallery,Options,Cond) VALUES (?,?,?,?,?,?,?,?,?)', 'sdsssdsss', $v); $id = (int)(row('SELECT LAST_INSERT_ID() id')['id'] ?? 0); }
+        say('products', $bad ? 'Saved, but a photo didn’t work. Use JPG, PNG or WebP under 8 MB.' : 'Product saved.', '&edit=' . $id);
+    }
+    if ($do === 'delete') { run('DELETE FROM products WHERE ID=?', 'i', [$id]); run('DELETE FROM list_items WHERE product_id=?', 'i', [$id]); say('products', 'Product deleted.'); }
+    if ($do === 'import') {
+        $data = is_uploaded_file($_FILES['json']['tmp_name'] ?? '') ? json_decode(file_get_contents($_FILES['json']['tmp_name']), true) : null;
+        if (!is_array($data)) say('products', 'That file isn’t valid JSON.');
+        $n = 0;
+        foreach ($data as $r) {
+            if (!is_array($r)) continue;
+            $name = mb_substr(trim((string)($r['title'] ?? '')), 0, 255); $price = round((float)($r['price'] ?? 0), 2);
+            if ($name === '' || $price <= 0 || row('SELECT ID FROM products WHERE Name=?', 's', [$name])) continue;
+            $n += run('INSERT INTO products (Name,Price,Description,Image_URL,Category,Market_Price,Cond) VALUES (?,?,?,?,?,?,?)', 'sdsssds', [$name, $price, (string)($r['description'] ?? ''), ok_img($r['image_url'] ?? ''), mb_substr((string)($r['category'] ?? ''), 0, 100), (float)($r['regular_market_price'] ?? 0), mb_substr((string)($r['condition'] ?? 'New'), 0, 40) ?: 'New']) > 0 ? 1 : 0;
+        }
+        say('products', "Imported $n new product" . ($n === 1 ? '' : 's') . '. Anything already here was skipped.');
+    }
+    if ($do === 'delreview') { run('DELETE FROM reviews WHERE id=?', 'i', [$id]); say('reviews', 'Review deleted.'); }
+    if ($do === 'coupon') {
+        $k = post('kind', 5); $src = post('source', 10);
+        if (post('label') === '' || !in_array($k, ['pct', 'amt', 'ship'], true) || !in_array($src, ['collect', 'drop'], true) || ($k !== 'ship' && (float)post('value') <= 0) || ($k === 'pct' && (float)post('value') > 100)) say('coupons', 'Not added. Check the label and amount.');
+        run('INSERT INTO coupons (label,kind,value,min_sub,days,source,weight) VALUES (?,?,?,?,?,?,?)', 'ssddisi', [post('label', 80), $k, (float)post('value'), max(0, (float)post('min')), max(1, (int)post('days')), $src, max(0, (int)post('weight'))]); say('coupons', 'Coupon added.');
+    }
+    if ($do === 'toggle') { run('UPDATE coupons SET active=1-active WHERE id=?', 'i', [$id]); say('coupons', 'Coupon updated. People who already have it can still use it.'); }
+    if ($do === 'settings') {
+        foreach (['announce' => 160, 'delivery' => 160, 'email' => 190] as $k => $m) set_setting($k, post($k, $m));
+        foreach (['free_ship', 'ship_fee'] as $k) set_setting($k, (string)max(0, (float)post($k)));
+        set_setting('return_days', (string)max(0, (int)post('return_days'))); set_setting('snow', in_array(post('snow'), ['auto', 'on', 'off'], true) ? post('snow') : 'auto');
+        foreach (['drop_on', 'coupons_on'] as $k) set_setting($k, isset($_POST[$k]) ? '1' : '0');
+        say('settings', 'Settings saved.');
+    }
+    if ($do === 'undemo') { run('DELETE i FROM list_items i JOIN products p ON p.ID=i.product_id WHERE p.Demo=1'); run('DELETE FROM products WHERE Demo=1'); say('settings', 'Sample products removed.'); }
+    if ($do === 'demo') say('settings', load_demo() . ' sample products added.');
+}
+$msg = $_SESSION['flash'] ?? ''; unset($_SESSION['flash']);
 $title = 'Admin – Pyne'; include 'header.php';
+$tabs = ['orders' => 'Orders', 'products' => 'Products', 'reviews' => 'Reviews', 'coupons' => 'Coupons', 'settings' => 'Settings'];
 ?>
-<section class="sec"><div class="sh"><h2>Admin</h2><a href="logout.php">Log out</a></div>
+<div class="page wide adm"><div class="sh"><h1>Admin</h1><form method="post" action="logout.php"><?= csrf_field() ?><button class="lnk">Sign out</button></form></div>
+<div class="listbar"><nav aria-label="Admin sections"><?php foreach ($tabs as $k => $v): ?><a href="admin.php?tab=<?= $k ?>"<?= $k === $tab ? ' aria-current="true"' : '' ?>><?= $v ?></a><?php endforeach; ?></nav></div>
 <?php if ($msg): ?><p class="flash ok" role="status"><?= e($msg) ?></p><?php endif; ?>
-<div class="cartwrap">
-<div>
-<h3>Products (<?= count($list) ?>)</h3>
-<?php foreach ($list as $p): ?>
-<div class="line"><a class="lt" href="product.php?id=<?= (int)$p['ID'] ?>"><?= thumb($p) ?></a>
-<div class="li"><b><?= e($p['Name']) ?></b><div class="st"><?= e($p['Category']) ?> · <?= money($p['Price']) ?></div></div>
-<form method="post" onsubmit="return confirm('Delete this product?')"><?= csrf_field() ?><input type="hidden" name="do" value="delete"><input type="hidden" name="id" value="<?= (int)$p['ID'] ?>"><button class="lnk">Delete</button></form></div>
-<?php endforeach; ?>
-</div>
-<div>
-<form method="post" class="form box"><?= csrf_field() ?><input type="hidden" name="do" value="add"><h3>Add a product</h3>
-<label>Name<input name="name" required></label>
-<div class="two"><label>Your price ($)<input type="number" step="0.01" min="0.01" name="price" required></label><label>Market price ($)<input type="number" step="0.01" min="0" name="market" value="0"></label></div>
-<label>Category<input name="category" list="cl"><datalist id="cl"><?php foreach (categories() as $c): ?><option value="<?= e($c) ?>"><?php endforeach; ?></datalist></label>
-<label>Image URL<input type="url" name="image"></label>
-<label>Description<textarea name="description" rows="3"></textarea></label>
-<button class="btn">Add product</button></form>
-<form method="post" enctype="multipart/form-data" class="form box" style="margin-top:14px"><?= csrf_field() ?><input type="hidden" name="do" value="import"><h3>Import from scraper</h3>
-<p class="note">Upload the products.json your scraper made. Cost price and source link are not stored on the site.</p>
-<label>products.json<input type="file" name="json" accept=".json,application/json" required></label><button class="btn">Import</button></form>
-</div>
-</div>
-</section>
+
+<?php if ($tab === 'orders'): $os = rows('SELECT o.*, u.username, u.email FROM orders o LEFT JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT 100'); ?>
+<?php if (!$os): ?><p class="hint">No orders yet. They’ll show up here as soon as someone checks out.</p><?php endif; ?>
+<?php foreach ($os as $o): ?><section class="order"><header><div><b>Order #<?= (int)$o['id'] ?></b><span><?= date('M j, g:i a', strtotime($o['created_at'])) ?></span></div><b><?= money($o['total']) ?></b></header>
+<div class="oadm"><div><?php foreach (rows('SELECT * FROM order_items WHERE order_id=?', 'i', [(int)$o['id']]) as $l): ?><p><?= (int)$l['qty'] ?> × <?= e($l['name']) ?><?= $l['opt'] ? ' <small>(' . e($l['opt']) . ')</small>' : '' ?></p><?php endforeach; ?></div>
+<address><?= e($o['ship_name']) ?><br><?= e($o['ship_address']) ?><br><?= e($o['ship_city']) ?>, <?= e($o['ship_state']) ?> <?= e($o['ship_zip']) ?><br><small><?= e(($o['username'] ?? 'Former member') . ', ' . ($o['email'] ?? '')) ?></small></address>
+<form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="do" value="order"><input type="hidden" name="id" value="<?= (int)$o['id'] ?>"><label>Status <select name="status"><?php foreach (STATUSES as $s): ?><option<?= $s === $o['status'] ? ' selected' : '' ?>><?= $s ?></option><?php endforeach; ?></select></label><label>Tracking <input name="tracking" maxlength="120" value="<?= e($o['tracking']) ?>"></label><button class="btn">Save</button></form></div></section><?php endforeach; ?>
+
+<?php elseif ($tab === 'products'): $ed = (int)get('edit') ? row('SELECT * FROM products WHERE ID=?', 'i', [(int)get('edit')]) : null; $list = rows('SELECT * FROM products ORDER BY Demo, ID DESC'); ?>
+<div class="two flip"><div><h2><?= count($list) ?> products</h2><ul class="lines mini"><?php foreach ($list as $p): ?><li><a class="lt" href="product.php?id=<?= (int)$p['ID'] ?>"><?= img(main_img($p)) ?></a><div class="li"><a href="admin.php?tab=products&amp;edit=<?= (int)$p['ID'] ?>"><?= e($p['Name']) ?></a><small><?= e($p['Category']) ?>, <?= money($p['Price']) ?><?= (int)$p['Demo'] ? ', sample' : '' ?></small></div><form method="post" data-confirm="Delete this product?"><?= csrf_field() ?><input type="hidden" name="do" value="delete"><input type="hidden" name="id" value="<?= (int)$p['ID'] ?>"><button class="lnk" aria-label="Delete <?= e($p['Name']) ?>">Delete</button></form></li><?php endforeach; ?></ul></div>
+<div><form method="post" action="admin.php?tab=products" enctype="multipart/form-data" class="form panel"><?= csrf_field() ?><input type="hidden" name="do" value="save"><input type="hidden" name="id" value="<?= (int)($ed['ID'] ?? 0) ?>"><h2><?= $ed ? 'Edit product' : 'Add a product' ?></h2>
+<label>Name <input name="name" maxlength="255" value="<?= e($ed['Name'] ?? '') ?>" required></label>
+<div class="f2"><label>Your price ($) <input type="number" step="0.01" min="0.01" name="price" value="<?= e($ed['Price'] ?? '') ?>" required></label><label>Usual price ($) <input type="number" step="0.01" min="0" name="market" value="<?= e($ed['Market_Price'] ?? '') ?>"></label></div>
+<div class="f2"><label>Category <input name="category" list="cl" maxlength="100" value="<?= e($ed['Category'] ?? '') ?>"><datalist id="cl"><?php foreach (categories() as $c): ?><option value="<?= e($c) ?>"><?php endforeach; ?></datalist></label><label>Condition <select name="cond"><?php foreach (array_unique(array_filter([$ed['Cond'] ?? '', 'New', 'Open box', 'Refurbished', 'Used, like new', 'Used, good'])) as $c): ?><option<?= $c === ($ed['Cond'] ?? 'New') ? ' selected' : '' ?>><?= e($c) ?></option><?php endforeach; ?></select></label></div>
+<label>Description <textarea name="description" rows="4"><?= e($ed['Description'] ?? '') ?></textarea></label>
+<label>Upload photos <input type="file" name="photos[]" accept="image/jpeg,image/png,image/webp" multiple></label>
+<label>Main photo link <input name="image" maxlength="500" value="<?= e($ed['Image_URL'] ?? '') ?>"><small>Leave blank to use the first photo you upload.</small></label>
+<label>More photo links, one per line <textarea name="gallery" rows="2"><?= e($ed['Gallery'] ?? '') ?></textarea></label>
+<label>Options, one kind per line <textarea name="options" rows="3" placeholder="Color: Forest #1d5a50 | Cream #eef0ec&#10;Size: S | M | L"><?= e($ed ? show_options($ed) : '') ?></textarea><small>Add a color code or a photo link after a name to show it as a swatch or picture.</small></label>
+<button class="btn big">Save product</button><?php if ($ed): ?><a class="lnk" href="admin.php?tab=products">Add a new one instead</a><?php endif; ?></form>
+<form method="post" enctype="multipart/form-data" class="form panel"><?= csrf_field() ?><input type="hidden" name="do" value="import"><h2>Import from your scraper</h2><label>products.json <input type="file" name="json" accept=".json,application/json" required></label><p class="hint">Your cost and the source link are left out, so shoppers never see them.</p><button class="btn">Import products</button></form></div></div>
+
+<?php elseif ($tab === 'reviews'): $rs = rows('SELECT r.*, p.Name, u.username FROM reviews r LEFT JOIN products p ON p.ID=r.product_id LEFT JOIN users u ON u.id=r.user_id ORDER BY r.id DESC LIMIT 100'); ?>
+<?php if (!$rs): ?><p class="hint">No reviews yet. Buyers can write one after you mark their order as shipped.</p><?php endif; ?>
+<?php foreach ($rs as $r): ?><article class="rev"><header><?= stars($r['rating']) ?><b><?= e($r['title'] ?: 'No title') ?></b></header><p class="by"><?= e($r['username'] ?? 'Former member') ?> on <?= e($r['Name'] ?? 'a removed product') ?></p><p><?= nl2br(e($r['body'])) ?></p><?php if ($r['photo']): ?><span class="rp"><?= img($r['photo']) ?></span><?php endif; ?><form method="post" data-confirm="Delete this review?"><?= csrf_field() ?><input type="hidden" name="do" value="delreview"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="lnk">Delete</button></form></article><?php endforeach; ?>
+
+<?php elseif ($tab === 'coupons'): ?>
+<div class="two flip"><div><?php foreach (['collect' => 'Coupons shoppers collect', 'drop' => 'Daily Drop prizes'] as $src => $h): $cs = rows('SELECT * FROM coupons WHERE source=? ORDER BY active DESC, weight DESC, id', 's', [$src]); $sum = max(1, array_sum(array_map(function ($c) { return $c['active'] ? $c['weight'] : 0; }, $cs))); ?><h2><?= $h ?></h2><table class="tbl"><thead><tr><th>Label</th><th>Minimum</th><th>Good for</th><?= $src === 'drop' ? '<th>Odds</th>' : '' ?><th></th></tr></thead><tbody><?php foreach ($cs as $c): ?><tr<?= $c['active'] ? '' : ' class="offr"' ?>><td><?= e($c['label']) ?></td><td><?= money($c['min_sub']) ?></td><td><?= (int)$c['days'] ?> days</td><?= $src === 'drop' ? '<td>' . ($c['active'] ? round($c['weight'] / $sum * 100, 1) . '%' : 'Off') . '</td>' : '' ?><td><form method="post"><?= csrf_field() ?><input type="hidden" name="do" value="toggle"><input type="hidden" name="id" value="<?= (int)$c['id'] ?>"><button class="lnk"><?= $c['active'] ? 'Turn off' : 'Turn on' ?></button></form></td></tr><?php endforeach; ?></tbody></table><?php endforeach; ?></div>
+<form method="post" class="form panel"><?= csrf_field() ?><input type="hidden" name="do" value="coupon"><h2>Add a coupon</h2><label>Label shoppers see <input name="label" maxlength="80" placeholder="10% off orders $30+" required></label>
+<div class="f2"><label>Type <select name="kind"><option value="pct">Percent off</option><option value="amt">Dollars off</option><option value="ship">Free shipping</option></select></label><label>Amount <input type="number" step="0.01" min="0" name="value" value="5"></label></div><div class="f2"><label>Minimum order ($) <input type="number" step="0.01" min="0" name="min" value="20"></label><label>Good for (days) <input type="number" min="1" name="days" value="30"></label></div>
+<div class="f2"><label>Where <select name="source"><option value="collect">Collect on the site</option><option value="drop">Daily Drop prize</option></select></label><label>Drop weight <input type="number" min="0" name="weight" value="10"></label></div><p class="hint">A bigger weight means the prize comes up more often. Coupons come out of your margin, so keep them smaller than your markup.</p><button class="btn big">Add coupon</button></form></div>
+
+<?php else: ?>
+<div class="two"><form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="do" value="settings">
+<label>Message at the top of every page <input name="announce" maxlength="160" value="<?= e(setting('announce')) ?>"><small>Leave blank to hide it. {free} turns into your free shipping amount.</small></label>
+<div class="f2"><label>Free shipping over ($) <input type="number" step="0.01" min="0" name="free_ship" value="<?= e(setting('free_ship')) ?>"></label><label>Shipping fee ($) <input type="number" step="0.01" min="0" name="ship_fee" value="<?= e(setting('ship_fee')) ?>"></label></div>
+<div class="f2"><label>Return window (days) <input type="number" min="0" name="return_days" value="<?= e(setting('return_days')) ?>"><small>Only promise what your suppliers accept. 0 means no returns.</small></label><label>Delivery time <input name="delivery" maxlength="160" value="<?= e(setting('delivery')) ?>"></label></div>
+<label>Contact email <input type="email" name="email" maxlength="190" value="<?= e(setting('email')) ?>"><small>Shown on the Help page.</small></label>
+<label>Snow <select name="snow"><?php foreach (['auto' => 'December and January only', 'on' => 'Always on', 'off' => 'Off'] as $k => $v): ?><option value="<?= $k ?>"<?= $k === setting('snow') ? ' selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select></label>
+<label class="ck"><input type="checkbox" name="drop_on"<?= setting('drop_on') === '1' ? ' checked' : '' ?>> <span>Daily Drop is on</span></label><label class="ck"><input type="checkbox" name="coupons_on"<?= setting('coupons_on') === '1' ? ' checked' : '' ?>> <span>Collectible coupons are on</span></label><button class="btn big">Save settings</button></form>
+<div class="panel"><h2>Sample products</h2><?php $n = (int)row('SELECT COUNT(*) n FROM products WHERE Demo=1')['n']; ?><p class="hint"><?= $n ?> sample products are showing. Remove them before you open to real customers.</p><form method="post" <?= $n ? 'data-confirm="Remove all sample products? Your own products stay."' : '' ?>><?= csrf_field() ?><input type="hidden" name="do" value="<?= $n ? 'undemo' : 'demo' ?>"><button class="btn ghost"><?= $n ? 'Remove sample products' : 'Add sample products' ?></button></form></div></div>
+<?php endif; ?></div>
 <?php include 'footer.php'; ?>
