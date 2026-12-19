@@ -1,4 +1,4 @@
-<?php /* build 4 */
+<?php /* build 5 */
 // Shared store code: settings, products, cart, coupons, watchlists and the Daily Drop.
 if (!isset($conn)) { http_response_code(404); exit; }
 

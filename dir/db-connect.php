@@ -1,4 +1,4 @@
-<?php /* build 4 */
+<?php /* build 5 */
 // Connects to the database, keeps its tables up to date, and loads the shared store code.
 // If a page crashes, show a readable message (and reload by itself) instead of a blank error.
 // The usual cause is opening the site while a push is still copying files.
@@ -56,5 +56,6 @@ function run($sql, $types = '', $args = []) {
 }
 
 require __DIR__ . '/store.php';
-require __DIR__ . '/migrate.php';
-if ((int)setting('schema') < SCHEMA) migrate();
+// If this file hasn't finished copying yet, the store still runs and the update happens on a later visit.
+@include __DIR__ . '/database.php';
+if (defined('SCHEMA') && function_exists('migrate') && (int)setting('schema') < SCHEMA) migrate();

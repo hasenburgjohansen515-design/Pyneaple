@@ -3,7 +3,7 @@
 Shopping site: PHP + MySQL, hosted on InfinityFree (`pyneaple.com/htdocs`).
 
 - `dir/` is the website. Every push to `main` uploads it to the live site.
-- The database updates itself the first time a page loads after a push (`dir/migrate.php`). It only adds things.
+- The database updates itself the first time a page loads after a push (`dir/database.php`). It only adds things.
 - `tools/` is the product scraper and its output. It is never uploaded to the site.
 - Logins live only on the server in `config.local.php`. Never commit that file.
 - Photos uploaded on the live site go in `uploads/` on the server. Pushes don't touch them.

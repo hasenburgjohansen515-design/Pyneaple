@@ -1,4 +1,4 @@
-<?php /* build 4 */
+<?php /* build 5 */
 // Pieces of HTML used both on full pages and inside the slide-out panels.
 if (!isset($conn)) { http_response_code(404); exit; }
 

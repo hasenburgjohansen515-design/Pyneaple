@@ -1,4 +1,4 @@
-<?php /* build 4 */
+<?php /* build 5 */
 // Small requests the pages make in the background (search suggestions, cart panel, game, etc.).
 require 'db-connect.php';
 require 'parts.php';
