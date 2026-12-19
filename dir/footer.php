@@ -8,10 +8,10 @@
 </div></footer>
 <nav class="dock" aria-label="Quick links">
 <a href="index.php"><?= icon('home') ?>Home</a><button type="button" data-open="menu"><?= icon('menu') ?>Shop</button>
-<?php if (setting('drop_on') === '1'): ?><a class="dk" href="drop.php" data-open="drop"><img src="assets/img/cone-s.webp" alt="" width="44" height="44">Drop</a><?php endif; ?>
+<?php if (setting('drop_on') === '1'): ?><a class="dk" href="drop.php" data-open="drop"><img src="assets/img/cone-s.webp?v=3" alt="" width="44" height="44">Drop</a><?php endif; ?>
 <a href="lists.php"><?= icon('heart') ?>Watchlist</a><a href="cart.php" data-open="cart"><?= icon('cart') ?>Cart<em data-cn<?= $cc ? '' : ' hidden' ?>><?= $cc ?></em></a>
 </nav>
-<?php if (setting('drop_on') === '1' && empty($plain)): ?><a class="fab" href="drop.php" data-open="drop"><img src="assets/img/cone-s.webp" alt="" width="56" height="56"><span>Daily Drop</span></a><?php endif; ?>
+<?php if (setting('drop_on') === '1' && empty($plain)): ?><a class="fab" href="drop.php" data-open="drop"><img src="assets/img/cone-s.webp?v=3" alt="" width="56" height="56"><span>Daily Drop</span></a><?php endif; ?>
 <dialog class="side left" id="d-menu" aria-label="Menu"><div class="dh"><h2>Shop</h2><button type="button" class="x" data-close aria-label="Close"><?= icon('close') ?></button></div><div class="db menu">
 <a href="category.php?sort=deals">Deals</a><a href="index.php#gifts">Gift ideas</a><a href="category.php">New in</a><hr>
 <?php foreach ($cats as $c): ?><a class="mc" href="category.php?cat=<?= urlencode($c) ?>"><?= img(category_img($c)) ?><?= e($c) ?></a><?php endforeach; ?><hr>
@@ -21,6 +21,6 @@
 <dialog class="pop" id="d-quick" aria-label="Choose options"><button type="button" class="x" data-close aria-label="Close"><?= icon('close') ?></button><div data-body></div></dialog>
 <dialog class="pop small" id="d-list" aria-label="Add to a list"><button type="button" class="x" data-close aria-label="Close"><?= icon('close') ?></button><div data-body></div></dialog>
 <div class="toast" id="toast" role="status" popover="manual"></div>
-<script src="<?= asset('app.js') ?>" defer></script>
+<script src="<?= asset('app.js') ?>" defer onerror="document.documentElement.classList.remove('js')"></script>
 </body>
 </html>

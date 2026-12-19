@@ -18,7 +18,7 @@ include 'header.php';
 <h1 class="vh">Pyne</h1>
 <section class="hero" id="hero" aria-roledescription="carousel" aria-label="Featured">
 <?php foreach ($slides as $i => $s): ?>
-<div class="slide <?= $s[1] ?> s-<?= $s[0] ?><?= $i ? '' : ' on' ?>"<?= $i ? ' inert' : '' ?>><img <?= $i ? 'loading="lazy"' : 'fetchpriority="high"' ?> src="assets/img/hero-<?= $s[0] ?>.webp" srcset="assets/img/hero-<?= $s[0] ?>-s.webp 1000w, assets/img/hero-<?= $s[0] ?>.webp 2000w" sizes="(max-width:700px) 180vw, 100vw" alt="" width="2000" height="860">
+<div class="slide <?= $s[1] ?> s-<?= $s[0] ?><?= $i ? '' : ' on' ?>"<?= $i ? ' inert' : '' ?>><img <?= $i ? 'loading="lazy"' : 'fetchpriority="high"' ?> src="assets/img/hero-<?= $s[0] ?>.webp<?= PIC_V ?>" srcset="assets/img/hero-<?= $s[0] ?>-s.webp<?= PIC_V ?> 1000w, assets/img/hero-<?= $s[0] ?>.webp<?= PIC_V ?> 2000w" sizes="(max-width:700px) 180vw, 100vw" alt="" width="2000" height="860">
 <div class="cap"><h2><?= e($s[2]) ?></h2><p><?= e($s[3]) ?></p><a class="btn big" href="<?= e($s[5]) ?>"><?= e($s[4]) ?></a></div></div>
 <?php endforeach; ?>
 <div class="hc"><button type="button" data-h="-1" aria-label="Previous slide"><?= icon('left') ?></button><div class="hd"></div><button type="button" data-h="1" aria-label="Next slide"><?= icon('right') ?></button></div>
@@ -46,7 +46,7 @@ include 'header.php';
 </div>
 
 <?php if (setting('drop_on') === '1'): ?>
-<section class="dropband rv"><div><h2>A free play, every day</h2><p>Shake a pine cone and a coupon falls out. Keep a streak for seven days and you get an extra play.</p><a class="btn big" href="drop.php" data-open="drop">Play the Daily Drop</a></div><div class="dbc" aria-hidden="true"><img src="assets/img/cone.webp" alt="" width="600" height="600" loading="lazy"><img src="assets/img/cone.webp" alt="" width="600" height="600" loading="lazy"><img src="assets/img/cone.webp" alt="" width="600" height="600" loading="lazy"></div></section>
+<section class="dropband rv"><div><h2>A free play, every day</h2><p>Shake a pine cone and a coupon falls out. Keep a streak for seven days and you get an extra play.</p><a class="btn big" href="drop.php" data-open="drop">Play the Daily Drop</a></div><div class="dbc" aria-hidden="true"><img src="assets/img/cone.webp?v=3" alt="" width="600" height="600" loading="lazy"><img src="assets/img/cone.webp?v=3" alt="" width="600" height="600" loading="lazy"><img src="assets/img/cone.webp?v=3" alt="" width="600" height="600" loading="lazy"></div></section>
 <?php endif; ?>
 
 <?= shelf('Recently viewed', $recent) ?>

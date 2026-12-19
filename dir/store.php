@@ -61,9 +61,12 @@ function icon($n) {
 const FILLER = 'assets/img/parcel.webp';
 function ok_img($u) { $u = trim((string)$u); return $u !== '' && (preg_match('#^https?://#i', $u) ? stripos($u, 'example.com') === false : (bool)preg_match('#^(assets/img|uploads)/[\w\-./]+$#', $u)) ? $u : ''; }
 function main_img($p) { return ok_img($p['Image_URL'] ?? '') ?: FILLER; }
-function small_img($u) { return strpos($u, 'assets/img/') === 0 ? str_replace('.webp', '-s.webp', $u) : $u; }
+// The number at the end makes browsers fetch pictures again after an update. Raise it when you replace one.
+const PIC_V = '?v=3';
+function big_img($u) { return strpos($u, 'assets/img/') === 0 ? $u . PIC_V : $u; }
+function small_img($u) { return strpos($u, 'assets/img/') === 0 ? str_replace('.webp', '-s.webp', $u) . PIC_V : $u; }
 function img($u, $alt = '', $small = true, $extra = '') {
-    return '<img src="' . e($small ? small_img($u) : $u) . '" alt="' . e($alt) . '" width="900" height="900" decoding="async" referrerpolicy="no-referrer" data-f="' . FILLER . '" ' . ($extra ?: 'loading="lazy"') . '>';
+    return '<img src="' . e($small ? small_img($u) : big_img($u)) . '" alt="' . e($alt) . '" width="900" height="900" decoding="async" referrerpolicy="no-referrer" data-f="' . FILLER . '" ' . ($extra ?: 'loading="lazy"') . '>';
 }
 function gallery($p) {
     $g = [main_img($p)];
@@ -191,7 +194,7 @@ function buy_box($p, $quick = false) {
         $h .= '<fieldset class="opt' . ($pics ? ' pics' : '') . '"><legend>' . e($o['name']) . ': <b data-cur>' . e($o['values'][0]['label']) . '</b></legend><div>';
         foreach ($o['values'] as $i => $v) {
             $im = ok_img($v['img'] ?? '');
-            $h .= '<label title="' . e($v['label']) . '"><input type="radio" name="opt[' . e($o['name']) . ']" value="' . e($v['label']) . '"' . ($i ? '' : ' checked') . ($im ? ' data-img="' . e($im) . '"' : '') . '><span>' . ($im ? img($im, $v['label']) : ($sw ? '<i style="--c:' . e(hex($v['hex'] ?? '')) . '"></i>' . e($v['label']) : e($v['label']))) . '</span></label>';
+            $h .= '<label title="' . e($v['label']) . '"><input type="radio" name="opt[' . e($o['name']) . ']" value="' . e($v['label']) . '"' . ($i ? '' : ' checked') . ($im ? ' data-img="' . e(big_img($im)) . '"' : '') . '><span>' . ($im ? img($im, $v['label']) : ($sw ? '<i style="--c:' . e(hex($v['hex'] ?? '')) . '"></i>' . e($v['label']) : e($v['label']))) . '</span></label>';
         }
         $h .= '</div></fieldset>';
     }

@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['do'])) {
         foreach (['drop_on', 'coupons_on'] as $k) set_setting($k, isset($_POST[$k]) ? '1' : '0');
         say('settings', 'Settings saved.');
     }
-    if ($do === 'undemo') { run('DELETE i FROM list_items i JOIN products p ON p.ID=i.product_id WHERE p.Demo=1'); run('DELETE FROM products WHERE Demo=1'); say('settings', 'Sample products removed.'); }
+    if ($do === 'undemo') { run('DELETE i FROM list_items i JOIN products p ON p.ID=i.product_id WHERE p.Demo=1'); run('DELETE FROM products WHERE Demo=1'); set_setting('demo_loaded', 'removed'); say('settings', 'Sample products removed.'); }
     if ($do === 'demo') say('settings', load_demo() . ' sample products added.');
 }
 $msg = $_SESSION['flash'] ?? ''; unset($_SESSION['flash']);

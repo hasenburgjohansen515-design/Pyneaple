@@ -32,7 +32,7 @@ include 'header.php';
 ?>
 <nav class="crumbs" aria-label="Breadcrumb"><a href="index.php">Home</a><?php if ($cat !== ''): ?> <span>/</span> <a href="category.php?cat=<?= urlencode($cat) ?>"><?= e($cat) ?></a><?php endif; ?></nav>
 <article class="pd" data-pid="<?= $id ?>">
-<div class="gal"><div class="thumbs"><?php foreach ($g as $i => $u): ?><button type="button" data-full="<?= e($u) ?>"<?= $i ? '' : ' aria-current="true"' ?> aria-label="Photo <?= $i + 1 ?>"><?= img($u) ?></button><?php endforeach; ?></div>
+<div class="gal"><div class="thumbs"><?php foreach ($g as $i => $u): ?><button type="button" data-full="<?= e(big_img($u)) ?>"<?= $i ? '' : ' aria-current="true"' ?> aria-label="Photo <?= $i + 1 ?>"><?= img($u) ?></button><?php endforeach; ?></div>
 <button type="button" class="stage" id="stage" aria-label="Open full-size photo"><?= img($g[0], $p['Name'], false, 'data-main fetchpriority="high"') ?><i class="lens"></i><span class="zh"><?= icon('zoom') ?></span><?= $off ? '<span class="off">' . $off . '% off</span>' : '' ?></button></div>
 <div class="pinfo">
 <h1><?= e($p['Name']) ?></h1>

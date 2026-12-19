@@ -2,7 +2,7 @@
 // Brings the database up to date by itself the first time a page loads after an update.
 // It only adds tables, columns and starter data. It never deletes anything.
 if (!isset($conn)) { http_response_code(404); exit; }
-const SCHEMA = 2;
+const SCHEMA = 3;
 
 function migrate() {
     global $conn;
@@ -56,8 +56,9 @@ function migrate() {
                 ['$10 off orders $60+', 'amt', 10, 60, 14, 'drop', 2],
             ] as $c) run('INSERT INTO coupons (label,kind,value,min_sub,days,source,weight) VALUES (?,?,?,?,?,?,?)', 'ssddisi', $c);
         }
-        if (setting('demo_loaded') === '') { load_demo(); set_setting('demo_loaded', '1'); }
-        set_setting('schema', (string)SCHEMA);
+        // If the samples file is still uploading, leave the version alone so the next visit tries again.
+        $ready = setting('demo_loaded') === 'removed' || row('SELECT ID FROM products WHERE Demo=1 LIMIT 1') || load_demo() > 0;
+        if ($ready) set_setting('schema', (string)SCHEMA);
     }
     $conn->query("DO RELEASE_LOCK('pyne_migrate')");
 }

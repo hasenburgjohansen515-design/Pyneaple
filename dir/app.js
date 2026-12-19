@@ -145,7 +145,7 @@
     if (!r.ok) { toast(r.msg); if (r.html) root.innerHTML = r.html; return; }
     cone.classList.remove('shake'); cone.classList.add('fall'); await wait(620);
     const w = $('[data-won]', br); w.hidden = false;
-    w.innerHTML = `<img src="assets/img/cone-open.webp" alt=""><b>${esc(r.prize)}</b><span>Saved to your coupons. Good for ${r.days} days.</span>${r.week ? '<span>7 days in a row! You got an extra play.</span>' : ''}<button type="button" class="btn" data-again>Done</button>`;
+    w.innerHTML = `<img src="assets/img/cone-open.webp?v=3" alt=""><b>${esc(r.prize)}</b><span>Saved to your coupons. Good for ${r.days} days.</span>${r.week ? '<span>7 days in a row! You got an extra play.</span>' : ''}<button type="button" class="btn" data-again>Done</button>`;
     $('[data-again]', w).onclick = () => { root.innerHTML = r.html; pics(root); };
     $('[data-again]', w).focus({ preventScroll: true });
   }
