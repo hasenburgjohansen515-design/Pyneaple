@@ -1,4 +1,4 @@
-<?php /* build 5 */
+<?php /* build 6 */
 // Shared store code: settings, products, cart, coupons, watchlists and the Daily Drop.
 if (!isset($conn)) { http_response_code(404); exit; }
 
@@ -13,8 +13,8 @@ function csrf_ok() {
     return is_string($t) && !empty($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $t);
 }
 function uid() { return (int)($_SESSION['uid'] ?? 0); }
-function post($k, $max = 500) { $v = $_POST[$k] ?? ''; return is_string($v) ? mb_substr(trim($v), 0, $max) : ''; }
-function get($k, $max = 120) { $v = $_GET[$k] ?? ''; return is_string($v) ? mb_substr(trim($v), 0, $max) : ''; }
+function post($k, $max = 500) { $v = $_POST[$k] ?? ''; return is_string($v) ? mb_substr(trim(str_replace("\r\n", "\n", $v)), 0, $max) : ''; }
+function get($k, $max = 120) { $v = $_GET[$k] ?? ''; return is_string($v) ? mb_substr(trim(str_replace("\r\n", "\n", $v)), 0, $max) : ''; }
 function asset($f) { return $f . '?v=' . (@filemtime(__DIR__ . '/' . $f) ?: 1); }
 // Only ever send people back to our own pages after signing in.
 function safe_next($n) { return is_string($n) && preg_match('/^[a-z\-]+\.php(\?[A-Za-z0-9=&_%\-]*)?$/', $n) ? $n : 'index.php'; }
@@ -23,8 +23,8 @@ function safe_next($n) { return is_string($n) && preg_match('/^[a-z\-]+\.php(\?[
 function settings($fresh = false) {
     static $s = null;
     if ($s === null || $fresh) {
-        $s = ['schema' => '0', 'demo_loaded' => '', 'announce' => 'Shipping is free on orders over {free}.', 'free_ship' => '25', 'ship_fee' => '4.99',
-            'return_days' => '60', 'delivery' => 'Delivery times vary by item', 'email' => '', 'snow' => 'auto', 'drop_on' => '1', 'coupons_on' => '1'];
+        $s = ['schema' => '0', 'demo_loaded' => '', 'announce' => '', 'free_ship' => '25', 'ship_fee' => '4.99',
+            'return_days' => '60', 'delivery' => '', 'company' => '', 'email' => '', 'snow' => 'off', 'drop_on' => '1', 'coupons_on' => '1'];
         foreach (rows('SELECT k, v FROM settings') as $r) $s[$r['k']] = $r['v'];
     }
     return $s;
@@ -58,11 +58,35 @@ function icon($n) {
 }
 
 // ---------- Products ----------
+function list_of($t) { return array_values(array_filter(array_map('trim', preg_split('/[\r\n]+/', (string)$t)), 'strlen')); }
+// "Material: Steel" on each line becomes ['Material' => 'Steel'].
+function specs($p) { $o = []; foreach (list_of($p['Specs'] ?? '') as $l) { $x = explode(':', $l, 2); if (isset($x[1]) && trim($x[1]) !== '') $o[trim($x[0])] = trim($x[1]); } return $o; }
+// null means you don't track stock for this item.
+function stock($p) { return isset($p['Stock']) ? max(0, (int)$p['Stock']) : null; }
+// Skips weekends and the US holidays when carriers don't deliver.
+function workdays($n) {
+    $d = strtotime('today');
+    while ($n > 0) {
+        $d = strtotime('+1 day', $d); $y = date('Y', $d);
+        $off = [$y . '-01-01', $y . '-07-04', $y . '-12-25', date('Y-m-d', strtotime("last monday of may $y")), date('Y-m-d', strtotime("first monday of september $y")), date('Y-m-d', strtotime("fourth thursday of november $y"))];
+        if (date('N', $d) < 6 && !in_array(date('Y-m-d', $d), $off, true)) $n--;
+    }
+    return $d;
+}
+// Delivery window, or '' when you haven't set one. Nothing is ever guessed.
+function eta($p, $short = false) {
+    $a = (int)($p['Ship_Min'] ?? 0); $b = (int)($p['Ship_Max'] ?? 0);
+    if ($b < 1) return '';
+    $x = workdays(max(1, min($a ?: $b, $b))); $y = workdays($b);
+    if ($short) return date('M j', $y);
+    return $x === $y ? date('M j', $y) : date('M j', $x) . ' to ' . date(date('n', $x) === date('n', $y) ? 'j' : 'M j', $y);
+}
+function ship_text($price) { return $price >= (float)setting('free_ship') ? 'Free shipping' : money(setting('ship_fee')) . ' shipping'; }
 const FILLER = 'assets/img/parcel.webp';
 function ok_img($u) { $u = trim((string)$u); return $u !== '' && (preg_match('#^https?://#i', $u) ? stripos($u, 'example.com') === false : (bool)preg_match('#^(assets/img|uploads)/[\w\-./]+$#', $u)) ? $u : ''; }
 function main_img($p) { return ok_img($p['Image_URL'] ?? '') ?: FILLER; }
 // The number at the end makes browsers fetch pictures again after an update. Raise it when you replace one.
-const PIC_V = '?v=3';
+const PIC_V = '?v=4';
 function big_img($u) { return strpos($u, 'assets/img/') === 0 ? $u . PIC_V : $u; }
 function small_img($u) { return strpos($u, 'assets/img/') === 0 ? str_replace('.webp', '-s.webp', $u) . PIC_V : $u; }
 function img($u, $alt = '', $small = true, $extra = '') {
@@ -110,25 +134,35 @@ function stars($avg, $n = null) {
 }
 
 // Every product grid (category pages, search, endless scroll) goes through here.
+function get_list($k) { $v = $_GET[$k] ?? []; return array_slice(array_values(array_unique(array_filter(array_map(function ($x) { return is_string($x) ? mb_substr(trim($x), 0, 80) : ''; }, (array)$v), 'strlen'))), 0, 12); }
 function filters_from_get() {
     $s = get('sort');
-    return ['q' => get('q'), 'cat' => get('cat'), 'sort' => in_array($s, ['new', 'deals', 'low', 'high', 'foryou'], true) ? $s : 'new',
-        'min' => max(0, (float)get('min')), 'max' => max(0, (float)get('max')), 'sale' => get('sale') === '1' || $s === 'deals' ? '1' : '', 'cond' => get('cond', 40), 'gift' => get('gift') === '1' ? '1' : ''];
+    return ['q' => get('q'), 'cat' => get('cat'), 'sub' => get('sub', 80), 'sort' => in_array($s, ['new', 'deals', 'low', 'high', 'rated', 'foryou'], true) ? $s : 'new',
+        'min' => max(0, (float)get('min')), 'max' => max(0, (float)get('max')), 'sale' => get('sale') === '1' || $s === 'deals' ? '1' : '', 'stock' => get('stock') === '1' ? '1' : '',
+        'rating' => min(5, max(0, (int)get('rating'))), 'cond' => get_list('cond'), 'brand' => get_list('brand'), 'color' => get_list('color'), 'size' => get_list('size')];
 }
+function clean($f) { return array_filter($f, function ($v) { return $v !== '' && $v !== 0 && $v !== 0.0 && $v !== []; }); }
 function find_products($f, $offset = 0, $limit = 24, $countOnly = false) {
     $w = []; $t = ''; $a = [];
     foreach (preg_split('/\s+/', $f['q'] ?? '', 6, PREG_SPLIT_NO_EMPTY) as $word) {
         $l = '%' . addcslashes($word, '%_\\') . '%';
-        $w[] = '(Name LIKE ? OR Description LIKE ? OR Category LIKE ?)'; $t .= 'sss'; array_push($a, $l, $l, $l);
+        $w[] = '(Name LIKE ? OR Description LIKE ? OR Category LIKE ? OR Brand LIKE ? OR Subcat LIKE ? OR SKU LIKE ?)'; $t .= 'ssssss'; array_push($a, $l, $l, $l, $l, $l, $l);
     }
     if (($f['cat'] ?? '') !== '') { $w[] = 'Category=?'; $t .= 's'; $a[] = $f['cat']; }
-    if (($f['cond'] ?? '') !== '') { $w[] = 'Cond=?'; $t .= 's'; $a[] = $f['cond']; }
+    if (($f['sub'] ?? '') !== '') { $w[] = 'Subcat=?'; $t .= 's'; $a[] = $f['sub']; }
+    foreach (['cond' => 'Cond', 'brand' => 'Brand'] as $k => $col) if (!empty($f[$k])) { $w[] = "$col IN (" . implode(',', array_fill(0, count($f[$k]), '?')) . ')'; $t .= str_repeat('s', count($f[$k])); $a = array_merge($a, $f[$k]); }
+    foreach (['color', 'size'] as $k) if (!empty($f[$k])) {
+        $or = []; foreach ($f[$k] as $v) { $or[] = 'Options LIKE ?'; $t .= 's'; $a[] = '%' . addcslashes('"label":' . json_encode($v, JSON_UNESCAPED_UNICODE), '%_\\') . '%'; }
+        $w[] = '(' . implode(' OR ', $or) . ')';
+    }
     if (!empty($f['min'])) { $w[] = 'Price>=?'; $t .= 'd'; $a[] = $f['min']; }
     if (!empty($f['max'])) { $w[] = 'Price<=?'; $t .= 'd'; $a[] = $f['max']; }
     if (!empty($f['sale'])) $w[] = 'Market_Price>Price';
+    if (!empty($f['stock'])) $w[] = '(Stock IS NULL OR Stock>0)';
+    if (!empty($f['rating'])) { $w[] = 'ID IN (SELECT product_id FROM reviews GROUP BY product_id HAVING AVG(rating)>=?)'; $t .= 'i'; $a[] = $f['rating']; }
     $where = $w ? ' WHERE ' . implode(' AND ', $w) : '';
     if ($countOnly) return (int)(row("SELECT COUNT(*) n FROM products$where", $t, $a)['n'] ?? 0);
-    $order = ['low' => 'Price, ID', 'high' => 'Price DESC, ID', 'deals' => '(1-Price/Market_Price) DESC, ID'][$f['sort'] ?? ''] ?? 'ID DESC';
+    $order = ['low' => 'Price, ID', 'high' => 'Price DESC, ID', 'deals' => '(1-Price/Market_Price) DESC, ID', 'rated' => '(SELECT AVG(rating) FROM reviews r WHERE r.product_id=products.ID) DESC, ID DESC'][$f['sort'] ?? ''] ?? 'ID DESC';
     if (($f['q'] ?? '') !== '' && ($f['sort'] ?? 'new') === 'new') { $order = '(Name LIKE ?) DESC, (Name LIKE ?) DESC, ID DESC'; $q = addcslashes($f['q'], '%_\\'); $t .= 'ss'; array_push($a, $q . '%', '%' . $q . '%'); }
     if (($f['sort'] ?? '') === 'foryou') {   // categories you looked at come first, then a steady mix
         $c = recent_categories(); $order = 'CRC32(CONCAT(ID, ?))'; $mix = [date('Ymd')];
@@ -136,6 +170,29 @@ function find_products($f, $offset = 0, $limit = 24, $countOnly = false) {
         $t .= str_repeat('s', count($mix)); $a = array_merge($a, $mix);
     }
     return rows("SELECT * FROM products$where ORDER BY $order LIMIT " . (int)$limit . ' OFFSET ' . (int)$offset, $t, $a);
+}
+// What can still be picked in the filter column, with counts.
+function facets($f) {
+    $o = ['sub' => [], 'brand' => [], 'color' => [], 'size' => [], 'cond' => [], 'hex' => []];
+    foreach (find_products(['q' => $f['q'], 'cat' => $f['cat'], 'sub' => $f['sub'], 'sort' => 'low'], 0, 1000) as $p) {
+        if (($p['Brand'] ?? '') !== '') $o['brand'][$p['Brand']] = ($o['brand'][$p['Brand']] ?? 0) + 1;
+        $o['cond'][$p['Cond']] = ($o['cond'][$p['Cond']] ?? 0) + 1;
+        foreach (options($p) as $g) {
+            $k = preg_match('/^colou?r$/i', $g['name']) ? 'color' : (strtolower($g['name']) === 'size' ? 'size' : ''); if (!$k) continue;
+            foreach ($g['values'] as $v) { $o[$k][$v['label']] = ($o[$k][$v['label']] ?? 0) + 1; if (!empty($v['hex'])) $o['hex'][$v['label']] = $v['hex']; }
+        }
+    }
+    $o['sub'] = $f['cat'] !== '' ? subcats($f['cat']) : [];
+    foreach (['brand', 'color'] as $k) arsort($o[$k]);
+    return $o;
+}
+function subcats($cat) { $o = []; foreach (rows("SELECT Subcat, COUNT(*) n FROM products WHERE Category=? AND Subcat<>'' GROUP BY Subcat ORDER BY Subcat", 's', [$cat]) as $r) $o[$r['Subcat']] = (int)$r['n']; return $o; }
+// Up to three close alternatives for the comparison table.
+function similar($p) { return rows('SELECT * FROM products WHERE ID<>? AND Category=? ORDER BY (Subcat=? AND Subcat<>\'\') DESC, ABS(Price-?), ID LIMIT 3', 'issd', [(int)$p['ID'], (string)$p['Category'], (string)($p['Subcat'] ?? ''), $p['Price']]); }
+function sold($ids) {
+    $ids = array_values(array_unique(array_map('intval', $ids))); $o = [];
+    if ($ids) foreach (rows("SELECT i.product_id, SUM(i.qty) n FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.status IN ('shipped','delivered') AND i.product_id IN (" . implode(',', $ids) . ') GROUP BY i.product_id') as $r) $o[$r['product_id']] = (int)$r['n'];
+    return $o;
 }
 function by_ids($ids) {
     $ids = array_values(array_unique(array_map('intval', $ids)));
@@ -159,49 +216,56 @@ function goes_with($p) {
 }
 
 function cards($list, $eager = 0) {
-    $r = ratings(array_column($list, 'ID')); $h = '';
-    foreach ($list as $i => $p) $h .= card($p, $r[$p['ID']] ?? null, $i < $eager);
+    $r = ratings(array_column($list, 'ID')); $sd = sold(array_column($list, 'ID')); $h = '';
+    foreach ($list as $i => $p) $h .= card($p, $r[$p['ID']] ?? null, $i < $eager, $sd[$p['ID']] ?? 0);
     return $h;
 }
-function card($p, $rate = null, $eager = false) {
-    $id = (int)$p['ID']; $off = discount($p); $opts = options($p); $g = gallery($p); $url = 'product.php?id=' . $id; $saved = is_saved($id);
+function card($p, $rate = null, $eager = false, $sold = 0) {
+    $id = (int)$p['ID']; $off = discount($p); $opts = options($p); $g = gallery($p); $url = 'product.php?id=' . $id; $saved = is_saved($id); $left = stock($p); $eta = eta($p, true);
     $h = '<article class="card" data-id="' . $id . '"><div class="im"><a href="' . $url . '" tabindex="-1" aria-hidden="true" class="pic">' . img($g[0], '', true, $eager ? 'fetchpriority="high"' : '') . (isset($g[1]) ? '<img class="alt" data-src="' . e(small_img($g[1])) . '" alt="" referrerpolicy="no-referrer">' : '') . '</a>';
-    if ($off) $h .= '<span class="off">' . $off . '% off</span>';
-    $h .= '<button type="button" class="heart' . ($saved ? ' on' : '') . '" data-save="' . $id . '" aria-pressed="' . ($saved ? 'true' : 'false') . '" aria-label="Watch ' . e($p['Name']) . '">' . icon('heart') . '</button>';
-    $h .= '<form method="post" action="cart.php" class="addf">' . csrf_field() . '<input type="hidden" name="action" value="add"><input type="hidden" name="id" value="' . $id . '">';
-    foreach ($opts as $o) $h .= '<input type="hidden" name="opt[' . e($o['name']) . ']" value="' . e($o['values'][0]['label']) . '">';
-    $h .= '<button type="submit" class="plus"' . (count($opts) > 1 || ($opts && empty($opts[0]['values'][0]['hex'])) ? ' data-quick="' . $id . '"' : '') . ' aria-label="Add ' . e($p['Name']) . ' to cart">' . icon('plus') . '</button></form></div>';
-    $h .= '<h3><a href="' . $url . '">' . e($p['Name']) . '</a></h3><div class="meta">' . price_html($p) . '</div>';
+    $h .= '<button type="button" class="heart' . ($saved ? ' on' : '') . '" data-save="' . $id . '" aria-pressed="' . ($saved ? 'true' : 'false') . '" aria-label="Watch ' . e($p['Name']) . '">' . icon('heart') . '</button></div><div class="ct">';
+    $h .= '<h3><a href="' . $url . '">' . e($p['Name']) . '</a></h3>';
     if ($rate) $h .= '<div class="rate">' . stars($rate[0], $rate[1]) . '</div>';
+    $h .= '<div class="meta">' . price_html($p) . ($off ? ' <span class="off">' . $off . '% off</span>' : '') . '</div>';
+    $h .= '<p class="sm">' . e(ship_text((float)$p['Price'])) . ($eta ? '<br>Get it by <b>' . e($eta) . '</b>' : '') . '</p>';
+    if ($left === 0) $h .= '<p class="sm low">Out of stock</p>'; elseif ($left !== null && $left <= 5) $h .= '<p class="sm low">Only ' . $left . ' left</p>';
+    if (($p['Cond'] ?? 'New') !== 'New') $h .= '<p class="sm">' . e($p['Cond']) . '</p>';
+    if ($sold > 4) $h .= '<p class="sm">' . $sold . ' sold</p>';
     if ($opts && !empty($opts[0]['values'][0]['hex']) && count($opts[0]['values']) > 1) {
         $h .= '<div class="dots" data-name="' . e($opts[0]['name']) . '">';
-        foreach (array_slice($opts[0]['values'], 0, 5) as $i => $v) $h .= '<button type="button" class="dot' . ($i ? '' : ' on') . '" style="--c:' . e(hex($v['hex'] ?? '')) . '" data-label="' . e($v['label']) . '" data-img="' . e(small_img(ok_img($v['img'] ?? '') ?: $g[0])) . '" aria-label="Show in ' . e($v['label']) . '"></button>';
-        $h .= '</div>';
+        foreach (array_slice($opts[0]['values'], 0, 4) as $i => $v) $h .= '<button type="button" class="dot' . ($i ? '' : ' on') . '" style="--c:' . e(hex($v['hex'] ?? '')) . '" data-label="' . e($v['label']) . '" data-img="' . e(small_img(ok_img($v['img'] ?? '') ?: $g[0])) . '" aria-label="Show in ' . e($v['label']) . '"></button>';
+        $h .= (count($opts[0]['values']) > 4 ? '<a class="sm" href="' . $url . '">+' . (count($opts[0]['values']) - 4) . '</a>' : '') . '</div>';
     }
-    return $h . '</article>';
+    if ($left === 0) return $h . '<a class="btn line" href="' . $url . '">See details</a></div></article>';
+    $h .= '<form method="post" action="cart.php" class="addf">' . csrf_field() . '<input type="hidden" name="action" value="add"><input type="hidden" name="id" value="' . $id . '">';
+    foreach ($opts as $o) $h .= '<input type="hidden" name="opt[' . e($o['name']) . ']" value="' . e($o['values'][0]['label']) . '">';
+    $quick = count($opts) > 1 || ($opts && empty($opts[0]['values'][0]['hex']));
+    return $h . '<button type="submit" class="btn line plus"' . ($quick ? ' data-quick="' . $id . '"' : '') . ' aria-label="' . ($quick ? 'Choose options for ' : 'Add to cart: ') . e($p['Name']) . '">' . ($quick ? 'Choose options' : 'Add to cart') . '</button></form></div></article>';
 }
 function hex($c) { return preg_match('/^#[0-9a-f]{3,8}$/i', (string)$c) ? $c : '#999'; }
 function shelf($title, $list, $link = '', $linkText = 'See all', $sub = '') {
     if (!$list) return '';
-    return '<section class="shelf rv"><div class="sh"><div><h2>' . e($title) . '</h2>' . ($sub ? '<p>' . e($sub) . '</p>' : '') . '</div>' . ($link ? '<a class="more" href="' . e($link) . '">' . e($linkText) . '</a>' : '') .
+    return '<section class="shelf box"><div class="sh"><div><h2>' . e($title) . '</h2>' . ($sub ? '<p>' . e($sub) . '</p>' : '') . '</div>' . ($link ? '<a class="more" href="' . e($link) . '">' . e($linkText) . '</a>' : '') .
         '<div class="sa"><button type="button" data-dir="-1" aria-label="Scroll left">' . icon('left') . '</button><button type="button" data-dir="1" aria-label="Scroll right">' . icon('right') . '</button></div></div><div class="track" tabindex="-1">' . cards($list) . '</div></section>';
 }
-// Photo, options and Add to cart. Used on the product page and in the quick view.
-function buy_box($p, $quick = false) {
-    $id = (int)$p['ID']; $h = '<form method="post" action="cart.php" class="buy addf">' . csrf_field() . '<input type="hidden" name="action" value="add"><input type="hidden" name="id" value="' . $id . '">';
-    foreach (options($p) as $n => $o) {
+// Option pickers. $form ties them to a form elsewhere on the page.
+function option_html($p, $form = '') {
+    $h = ''; $f = $form ? ' form="' . $form . '"' : '';
+    foreach (options($p) as $o) {
         $pics = !empty($o['values'][0]['img']); $sw = !empty($o['values'][0]['hex']);
         $h .= '<fieldset class="opt' . ($pics ? ' pics' : '') . '"><legend>' . e($o['name']) . ': <b data-cur>' . e($o['values'][0]['label']) . '</b></legend><div>';
         foreach ($o['values'] as $i => $v) {
             $im = ok_img($v['img'] ?? '');
-            $h .= '<label title="' . e($v['label']) . '"><input type="radio" name="opt[' . e($o['name']) . ']" value="' . e($v['label']) . '"' . ($i ? '' : ' checked') . ($im ? ' data-img="' . e(big_img($im)) . '"' : '') . '><span>' . ($im ? img($im, $v['label']) : ($sw ? '<i style="--c:' . e(hex($v['hex'] ?? '')) . '"></i>' . e($v['label']) : e($v['label']))) . '</span></label>';
+            $h .= '<label title="' . e($v['label']) . '"><input type="radio"' . $f . ' name="opt[' . e($o['name']) . ']" value="' . e($v['label']) . '"' . ($i ? '' : ' checked') . ($im ? ' data-img="' . e(big_img($im)) . '"' : '') . '><span>' . ($im ? img($im, $v['label']) : ($sw ? '<i style="--c:' . e(hex($v['hex'] ?? '')) . '"></i>' . e($v['label']) : e($v['label']))) . '</span></label>';
         }
         $h .= '</div></fieldset>';
     }
-    $h .= '<div class="go"><div class="step"><button type="button" data-step="-1" aria-label="One fewer">−</button><input type="number" name="qty" value="1" min="1" max="99" aria-label="Quantity"><button type="button" data-step="1" aria-label="One more">+</button></div><button class="btn big" type="submit">Add to cart</button>';
-    if (!$quick) $h .= '<button type="button" class="btn ghost heart-btn' . (is_saved($id) ? ' on' : '') . '" data-save="' . $id . '" aria-pressed="' . (is_saved($id) ? 'true' : 'false') . '">' . icon('heart') . '<span>' . (is_saved($id) ? 'Watching' : 'Watch') . '</span></button>';
-    return $h . '</div></form>';
+    return $h;
 }
+function qty_html($p) { $s = stock($p); return '<div class="step"><button type="button" data-step="-1" aria-label="One fewer">−</button><input type="number" name="qty" value="1" min="1" max="' . ($s === null ? 99 : max(1, min(99, $s))) . '" aria-label="Quantity"><button type="button" data-step="1" aria-label="One more">+</button></div>'; }
+function buy_open($id, $attr = '') { return '<form method="post" action="cart.php" class="buy addf"' . $attr . '>' . csrf_field() . '<input type="hidden" name="action" value="add"><input type="hidden" name="id" value="' . (int)$id . '">'; }
+function watch_btn($id) { $on = is_saved($id); return '<button type="button" class="btn line heart-btn' . ($on ? ' on' : '') . '" data-save="' . (int)$id . '" aria-pressed="' . ($on ? 'true' : 'false') . '">' . icon('heart') . '<span>' . ($on ? 'Watching' : 'Watch') . '</span></button>'; }
+function buy_box($p, $quick = true) { return buy_open($p['ID']) . option_html($p) . '<div class="go">' . qty_html($p) . (stock($p) === 0 ? '<button class="btn big" disabled>Out of stock</button>' : '<button class="btn big" type="submit">Add to cart</button>') . '</div></form>'; }
 
 // ---------- Cart (kept in the session; prices always come from the database) ----------
 function cart_raw() {
@@ -222,6 +286,8 @@ function cart_add($id, $picked, $qty) {
         $txt[] = $o['name'] . ': ' . (in_array($v, $labels, true) ? $v : $labels[0]);
     }
     $opt = implode(', ', $txt); $k = cart_key($id, $opt); $c = cart_raw();
+    $have = 0; foreach ($c as $l) if ($l['id'] === $id) $have += $l['qty'];
+    $left = stock($p); if ($left !== null) { $qty = min($qty, $left - $have); if ($qty < 1) return false; }
     if (!isset($c[$k]) && count($c) >= 60) return false;
     $c[$k] = ['id' => $id, 'opt' => $opt, 'qty' => min(99, ($c[$k]['qty'] ?? 0) + max(1, min(99, $qty)))];
     $_SESSION['cart'] = $c;
@@ -243,15 +309,21 @@ function opt_img($p, $opt) {
 }
 // Everything the cart, drawer and checkout show: items, subtotal, shipping, coupon and total.
 function cart_totals() {
-    $c = cart_raw(); $ps = by_ids(array_column($c, 'id')); $items = []; $sub = 0;
+    $c = cart_raw(); $ps = by_ids(array_column($c, 'id')); $items = []; $sub = 0; $note = ''; $used = [];
     foreach ($c as $k => $l) {
         if (!isset($ps[$l['id']])) { unset($_SESSION['cart'][$k]); continue; }
-        $p = $ps[$l['id']]; $line = round($p['Price'] * $l['qty'], 2); $sub += $line;
+        $p = $ps[$l['id']]; $left = stock($p);
+        if ($left !== null) {   // stock is shared between colors and sizes of the same item
+            $can = max(0, $left - ($used[$l['id']] ?? 0));
+            if ($l['qty'] > $can) { $note = $can ? 'We lowered “' . $p['Name'] . '” to ' . $can . ', which is all that’s left.' : '“' . $p['Name'] . '” sold out, so we took it out of your cart.'; $l['qty'] = $can; if ($can) $_SESSION['cart'][$k]['qty'] = $can; else { unset($_SESSION['cart'][$k]); continue; } }
+            $used[$l['id']] = ($used[$l['id']] ?? 0) + $l['qty'];
+        }
+        $line = round($p['Price'] * $l['qty'], 2); $sub += $line;
         $items[$k] = ['key' => $k, 'p' => $p, 'opt' => $l['opt'], 'qty' => $l['qty'], 'line' => $line, 'img' => opt_img($p, $l['opt'])];
     }
     $sub = round($sub, 2); $free = (float)setting('free_ship');
     $ship = ($sub == 0 || $sub >= $free) ? 0.0 : (float)setting('ship_fee');
-    $t = ['items' => $items, 'sub' => $sub, 'ship' => $ship, 'free' => $free, 'left' => max(0, round($free - $sub, 2)), 'off' => 0.0, 'coupon' => null, 'wallet' => []];
+    $t = ['items' => $items, 'sub' => $sub, 'ship' => $ship, 'free' => $free, 'left' => max(0, round($free - $sub, 2)), 'off' => 0.0, 'coupon' => null, 'wallet' => [], 'note' => $note];
     if (uid() && $items) {
         $best = null;
         foreach (wallet() as $w) {

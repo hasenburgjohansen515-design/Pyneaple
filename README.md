@@ -18,4 +18,12 @@ Shopping site: PHP + MySQL, hosted on InfinityFree (`pyneaple.com/htdocs`).
 | `api.php` | Background requests from `app.js` |
 | `admin.php` | Orders, products, reviews, coupons and settings |
 
-Options in Admin use one line per kind: `Color: Forest #1d5a50 | Cream #eef0ec`
+## Product details
+Everything is in Admin > Products. Anything left blank stays hidden on the site.
+
+- Options, one kind per line: `Color: Forest #1d5a50 | Cream #eef0ec`
+- Specs, one per line: `Material: Steel`
+- Size chart, first line is column names: `Size,Chest (in),Length (in)`
+- Cost and supplier link are private. Only the admin page shows them.
+
+`products.json` can also use: `brand`, `sku`, `subcategory`, `features`, `specs`, `in_the_box`, `images`, `ships_from`, `delivery_days_min`, `delivery_days_max`, `warranty`, `safety`.

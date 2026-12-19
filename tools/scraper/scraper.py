@@ -378,8 +378,18 @@ class EnterprisePricingPipeline:
             '  "condition": "String state description",\n'
             '  "specifications": "String specs details",\n'
             '  "review_summary": "String analysis",\n'
+            '  "brand": "String",\n'
+            '  "subcategory": "String, for example Audio or Lighting",\n'
+            '  "features": ["Short selling point"],\n'
+            '  "specs": {"Material": "String", "Dimensions": "String", "Weight": "String"},\n'
+            '  "in_the_box": ["String"],\n'
+            '  "ships_from": "String",\n'
+            '  "delivery_days_min": Integer,\n'
+            '  "delivery_days_max": Integer,\n'
+            '  "warranty": "String",\n'
             '  "is_good_deal": Boolean\n'
-            "}"
+            "}\n"
+            "Only use facts written in the text. If a detail isn't there, use an empty string, an empty list or 0. Never guess."
         )
 
         try:
@@ -509,6 +519,10 @@ class EnterprisePricingPipeline:
                 "condition": metrics.get("condition", "Unknown"),
                 "description": metrics.get("specifications", "N/A"),
                 "review_summary": metrics.get("review_summary", "N/A"),
+                # Extra details for the Pyne product page. Blank ones stay hidden on the site.
+                **{k: metrics.get(k) or "" for k in (
+                    "brand", "subcategory", "features", "specs", "in_the_box",
+                    "ships_from", "delivery_days_min", "delivery_days_max", "warranty")},
                 "image_url": discovered_img,
                 "source_url": endpoint,
                 "scraped_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),

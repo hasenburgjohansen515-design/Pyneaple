@@ -1,4 +1,4 @@
-<?php /* build 5 */
+<?php /* build 6 */
 // Connects to the database, keeps its tables up to date, and loads the shared store code.
 // If a page crashes, show a readable message (and reload by itself) instead of a blank error.
 // The usual cause is opening the site while a push is still copying files.

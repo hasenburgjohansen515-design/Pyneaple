@@ -1,4 +1,4 @@
-<?php /* build 5 */
+<?php /* build 6 */
 // Small requests the pages make in the background (search suggestions, cart panel, game, etc.).
 require 'db-connect.php';
 require 'parts.php';
@@ -9,7 +9,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     if ($a === 'suggest') {
         $q = get('q', 60); if (mb_strlen($q) < 2) out(['p' => [], 'c' => []]);
         $p = [];
-        foreach (find_products(['q' => $q, 'cat' => get('cat'), 'sort' => 'new'], 0, 6) as $r) $p[] = ['id' => (int)$r['ID'], 'n' => $r['Name'], 'c' => (string)$r['Category'], 'p' => money($r['Price']), 'i' => small_img(main_img($r))];
+        foreach (find_products(['q' => $q, 'cat' => get('cat'), 'sort' => 'new'], 0, 8) as $r) $p[] = ['id' => (int)$r['ID'], 'n' => $r['Name'], 'c' => (string)$r['Category'], 'p' => money($r['Price']), 'i' => small_img(main_img($r))];
         $c = array_values(array_filter(categories(), function ($x) use ($q) { return stripos($x, $q) !== false; }));
         out(['p' => $p, 'c' => array_slice($c, 0, 3)]);
     }
@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 if (!csrf_ok()) { http_response_code(400); out(['ok' => false, 'msg' => 'Your session expired. Refresh the page and try again.']); }
-if ($a === 'cart') { $ok = cart_post(); out(['ok' => $ok, 'html' => cart_panel(), 'count' => cart_count(), 'msg' => $ok ? '' : 'That item isn’t available anymore.']); }
+if ($a === 'cart') { $ok = cart_post(); out(['ok' => $ok, 'html' => cart_panel(), 'count' => cart_count(), 'msg' => $ok ? '' : 'There aren’t any more of those to add.']); }
 if ($a === 'save') { $on = toggle_save((int)($_POST['id'] ?? 0)); out(['ok' => $on !== null, 'on' => $on, 'count' => count(saved_ids()), 'user' => uid() > 0]); }
 if (!uid()) out(['ok' => false, 'login' => true, 'msg' => 'Sign in first.']);
 

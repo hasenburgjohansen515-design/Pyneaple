@@ -1,4 +1,4 @@
-<?php /* build 5 */
+<?php /* build 6 */
 require 'db-connect.php';
 $next = safe_next($_POST['next'] ?? ($_GET['next'] ?? 'index.php'));
 if (uid()) go($next);
@@ -21,5 +21,5 @@ $title = 'Sign in – Pyne'; $plain = true; include 'header.php';
 <label>Username or email <input name="login" value="<?= e($id) ?>" autocomplete="username" required></label>
 <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
 <button class="btn big" type="submit">Sign in</button></form>
-<p class="hint">New here? <a href="register.php?next=<?= urlencode($next) ?>">Create an account</a></p></div><img src="assets/img/hero-room-s.webp" alt="" width="1000" height="430"></div>
+<p class="hint">New here? <a href="register.php?next=<?= urlencode($next) ?>">Create an account</a></p></div></div>
 <?php include 'footer.php'; ?>

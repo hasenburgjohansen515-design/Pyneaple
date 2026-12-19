@@ -1,4 +1,4 @@
-<?php /* build 5 */
+<?php /* build 6 */
 // Set $title (and optionally $q, $cat, $plain) before including this file.
 $title = $title ?? 'Pyne'; $q = $q ?? ''; $cat = $cat ?? ''; $cats = categories(); $cc = cart_count(); $sc = count(saved_ids());
 ?>
@@ -8,11 +8,11 @@ $title = $title ?? 'Pyne'; $q = $q ?? ''; $cat = $cat ?? ''; $cats = categories(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title><?= e($title) ?></title>
-<meta name="description" content="<?= e($desc ?? 'Pyne: electronics, home, toys, fashion and more, with coupons to collect every day.') ?>">
+<meta name="description" content="<?= e($desc ?? 'Shop electronics, home, toys, clothing and sporting goods at Pyne.') ?>">
 <meta name="csrf" content="<?= csrf() ?>">
 <meta name="theme-color" content="#0f4c45">
 <link rel="icon" href="favicon.ico">
-<link rel="preload" href="assets/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/franklin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?= asset('styles.css') ?>">
 <script>document.documentElement.classList.add('js')</script>
 </head>
@@ -24,8 +24,8 @@ $title = $title ?? 'Pyne'; $q = $q ?? ''; $cat = $cat ?? ''; $cats = categories(
 <button type="button" class="hb menu-btn" data-open="menu" aria-label="Menu"><?= icon('menu') ?></button>
 <a class="logo" href="index.php" aria-label="Pyne home">pyne<i></i></a>
 <form class="search" action="category.php" method="get" role="search" autocomplete="off">
-<select name="cat" aria-label="Search in"><option value="">Everything</option><?php foreach ($cats as $c): ?><option <?= $c === $cat ? 'selected' : '' ?>><?= e($c) ?></option><?php endforeach; ?></select>
-<input type="search" name="q" id="q" value="<?= e($q) ?>" maxlength="100" placeholder="What are you looking for?" aria-label="Search Pyne" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list">
+<select name="cat" aria-label="Search in"><option value="">All</option><?php foreach ($cats as $c): ?><option <?= $c === $cat ? 'selected' : '' ?>><?= e($c) ?></option><?php endforeach; ?></select>
+<input type="search" name="q" id="q" value="<?= e($q) ?>" maxlength="100" placeholder="Search Pyne" aria-label="Search Pyne" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list">
 <button type="submit" aria-label="Search"><?= icon('search') ?></button>
 <div class="sugg" id="sugg" role="listbox" aria-label="Suggestions" hidden></div>
 </form>
@@ -37,13 +37,13 @@ $title = $title ?? 'Pyne'; $q = $q ?? ''; $cat = $cat ?? ''; $cats = categories(
 </div>
 <nav class="sub" aria-label="Shop"><div>
 <button type="button" class="allc" id="mega-btn" aria-expanded="false" aria-controls="mega"><?= icon('menu') ?>All categories</button>
-<a href="category.php?sort=deals">Deals</a><a href="index.php#gifts">Gift ideas</a><a href="category.php">New in</a>
+<a href="category.php?sort=deals">Deals</a><a href="category.php?max=25&amp;sort=high">Under $25</a><a href="category.php">New in</a>
 <?php foreach (array_slice($cats, 0, 7) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"<?= $c === $cat ? ' aria-current="page"' : '' ?>><?= e($c) ?></a><?php endforeach; ?>
-<?php if (setting('drop_on') === '1'): ?><a class="dropl" href="drop.php" data-open="drop"><?= icon('cone') ?>Daily Drop</a><?php endif; ?>
+<?php if (setting('drop_on') === '1'): ?><a class="dropl" href="drop.php" data-open="drop">Daily Drop</a><?php endif; ?>
 </div></nav>
 <div class="mega" id="mega" hidden><div>
-<?php foreach (array_slice($cats, 0, 10) as $c): ?><section><a class="mc" href="category.php?cat=<?= urlencode($c) ?>"><?= img(category_img($c)) ?><b><?= e($c) ?></b></a>
-<ul><?php foreach (rows('SELECT ID, Name FROM products WHERE Category=? ORDER BY ID DESC LIMIT 4', 's', [$c]) as $m): ?><li><a href="product.php?id=<?= (int)$m['ID'] ?>"><?= e($m['Name']) ?></a></li><?php endforeach; ?></ul></section><?php endforeach; ?>
+<?php foreach (array_slice($cats, 0, 12) as $c): ?><section><a class="mc" href="category.php?cat=<?= urlencode($c) ?>"><?= e($c) ?></a>
+<ul><?php foreach (array_slice(subcats($c), 0, 8, true) as $sb => $n): ?><li><a href="category.php?cat=<?= urlencode($c) ?>&amp;sub=<?= urlencode($sb) ?>"><?= e($sb) ?></a></li><?php endforeach; ?><li><a href="category.php?cat=<?= urlencode($c) ?>">See all</a></li></ul></section><?php endforeach; ?>
 </div></div>
 </div></header>
 <main id="main">

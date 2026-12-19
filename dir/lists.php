@@ -1,4 +1,4 @@
-<?php /* build 5 */
+<?php /* build 6 */
 require 'db-connect.php';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && uid() && csrf_ok()) {
     $l = (int)($_POST['list'] ?? 0); $own = row('SELECT id FROM lists WHERE id=? AND user_id=?', 'ii', [$l, uid()]);

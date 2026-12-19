@@ -39,10 +39,6 @@
     });
   }
 
-  /* Gentle fade-in on scroll */
-  const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
-  const reveal = (root = document) => $$('.rv:not(.in)', root).forEach(x => seen.observe(x));
-
   /* Header: gets smaller as you scroll, second row returns when you scroll up */
   const head = $('#head'); let ly = 0;
   addEventListener('scroll', () => {
@@ -103,7 +99,7 @@
     Object.assign(c.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
     (img.closest('dialog[open]') || document.body).append(c);
     const dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2, k = 34 / a.width;
-    return c.animate([{ transform: 'none', borderRadius: '16px' }, { transform: `translate(${dx * .45}px,${dy * .5 - 90}px) scale(${(1 + k) / 2.4}) rotate(6deg)`, borderRadius: '40%', offset: .5 }, { transform: `translate(${dx}px,${dy}px) scale(${k})`, borderRadius: '50%', opacity: .6 }], { duration: 720, easing: 'cubic-bezier(.45,.05,.4,1)' }).finished.catch(() => {}).then(() => c.remove());
+    return c.animate([{ transform: 'none', borderRadius: '0' }, { transform: `translate(${dx * .45}px,${dy * .5 - 90}px) scale(${(1 + k) / 2.4}) `, borderRadius: '40%', offset: .5 }, { transform: `translate(${dx}px,${dy}px) scale(${k})`, borderRadius: '50%', opacity: .6 }], { duration: 720, easing: 'cubic-bezier(.45,.05,.4,1)' }).finished.catch(() => {}).then(() => c.remove());
   }
   async function add(f) {
     const btn = $('button[type=submit],button:not([type])', f), card = f.closest('.card');
@@ -113,7 +109,7 @@
       const data = new FormData(f), p = api('cart', data);
       const fl = imgs.map((i, n) => new Promise(r => setTimeout(r, n * 110)).then(() => fly(i)));
       const [r] = await Promise.all([p, ...fl]);
-      if (!r.ok) return toast(r.msg || 'That didn’t work. Try again.');
+      if (!r.ok) { count(r.count || 0); return toast(r.msg || 'That didn’t work. Try again.'); }
       count(r.count); [$('#cartbtn'), $('.dock [data-open=cart]')].forEach(bump);
       const q = $('#d-quick'); if (q.open) q.close();
       body($('#d-cart')).innerHTML = r.html; setTimeout(() => open($('#d-cart')), calm ? 0 : 180);
@@ -145,7 +141,7 @@
     if (!r.ok) { toast(r.msg); if (r.html) root.innerHTML = r.html; return; }
     cone.classList.remove('shake'); cone.classList.add('fall'); await wait(620);
     const w = $('[data-won]', br); w.hidden = false;
-    w.innerHTML = `<img src="assets/img/cone-open.webp?v=3" alt=""><b>${esc(r.prize)}</b><span>Saved to your coupons. Good for ${r.days} days.</span>${r.week ? '<span>7 days in a row! You got an extra play.</span>' : ''}<button type="button" class="btn" data-again>Done</button>`;
+    w.innerHTML = `<img src="assets/img/cone-open.webp?v=4" alt=""><b>${esc(r.prize)}</b><span>Saved to your coupons. Good for ${r.days} days.</span>${r.week ? '<span>7 days in a row! You got an extra play.</span>' : ''}<button type="button" class="btn" data-again>Done</button>`;
     $('[data-again]', w).onclick = () => { root.innerHTML = r.html; pics(root); };
     $('[data-again]', w).focus({ preventScroll: true });
   }
@@ -167,7 +163,7 @@
       const alt = $('.alt', c); if (alt) alt.remove();
       $$('.addf input[type=hidden]', c).forEach(h => { if (h.name === 'opt[' + n + ']') h.value = b.dataset.label; }); return;
     }
-    if (b = at('[data-step]')) { const i = $('input', b.parentNode), v = Math.max(+i.min, Math.min(99, +i.value + +b.dataset.step)); if (v !== +i.value) { i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } return; }
+    if (b = at('[data-step]')) { const i = $('input', b.parentNode), v = Math.max(+i.min, Math.min(+i.max || 99, +i.value + +b.dataset.step)); if (v !== +i.value) { i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } return; }
     if (b = at('[data-collect]')) {
       b.disabled = true; const r = await api('collect', form({ id: b.dataset.collect })); if (r.login) return toIn();
       toast(r.msg); if (r.ok) { b.textContent = 'Collected'; b.closest('.ticket').classList.add('got'); } return;
@@ -175,7 +171,7 @@
     if (b = at('[data-cone]')) return play(b);
     if (b = at('[data-drop=bonus]')) { b.disabled = true; const r = await api('drop', form({ do: 'bonus' })); b.closest('[data-body],[data-droproot]').innerHTML = r.html; return; }
     if (b = at('.sa button')) { const r = $('.track', b.closest('.shelf')); r.scrollBy({ left: b.dataset.dir * r.clientWidth * .8, behavior: calm ? 'auto' : 'smooth' }); return; }
-    if (b = at('[data-buy]')) { const f = $('.pinfo .buy'); f.requestSubmit(); return; }
+    if (b = at('[data-buy]')) { const f = $('#buyf'); f.requestSubmit(); return; }
     if (b = at('.thumbs button')) { show(b.dataset.full); return; }
     if (b = at('[data-zoom]')) return light([b.dataset.zoom], 0);
     // The photo you tap grows into the next page
@@ -254,16 +250,10 @@
   /* Hero */
   const hero = $('#hero');
   if (hero) {
-    const sl = $$('.slide', hero), hd = $('.hd', hero); let i = 0, tm;
-    sl.forEach((_, n) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<i></i>'; b.setAttribute('aria-label', 'Slide ' + (n + 1)); b.onclick = () => to(n, true); hd.append(b); });
-    const to = (n, stop) => {
-      i = (n + sl.length) % sl.length; sl.forEach((x, k) => { x.classList.toggle('on', k === i); x.inert = k !== i; });
-      $$('button', hd).forEach((b, k) => { b.classList.toggle('on', k === i); b.classList.remove('run'); if (k === i && !stop && !calm) { void b.offsetWidth; b.classList.add('run'); } });
-      if (stop) tm = 1;
-    };
-    hd.addEventListener('animationend', () => { if (!tm) to(i + 1); });   // pauses while you hover or tab into it
-    $$('[data-h]', hero).forEach(b => b.onclick = () => to(i + +b.dataset.h, true));
-    let x0 = null; hero.addEventListener('pointerdown', e => { x0 = e.pointerType === 'touch' ? e.clientX : null; }); hero.addEventListener('touchend', e => { if (x0 === null) return; const d = e.changedTouches[0].clientX - x0; if (Math.abs(d) > 45) to(i + (d < 0 ? 1 : -1), true); x0 = null; }, { passive: true });
+    const sl = $$('.slide', hero), hd = $('.hd', hero); let i = 0;
+    const to = n => { i = (n + sl.length) % sl.length; sl.forEach((x, k) => { x.classList.toggle('on', k === i); x.inert = k !== i; }); if (hd) hd.textContent = (i + 1) + ' of ' + sl.length; };
+    $$('[data-h]', hero).forEach(b => b.onclick = () => to(i + +b.dataset.h));
+    let x0 = null; hero.addEventListener('pointerdown', e => { x0 = e.pointerType === 'touch' ? e.clientX : null; }); hero.addEventListener('touchend', e => { if (x0 === null) return; const d = e.changedTouches[0].clientX - x0; if (Math.abs(d) > 45) to(i + (d < 0 ? 1 : -1)); x0 = null; }, { passive: true });
     to(0);
   }
 
@@ -281,8 +271,8 @@
     $$('.ln', lb).forEach(b => b.onclick = e => { e.stopPropagation(); step(+b.dataset.l); });
     lb.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
     li.onclick = e => { const r = li.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (lz.classList.toggle('in')) { lz.scrollLeft = x * lz.scrollWidth - lz.clientWidth / 2; lz.scrollTop = y * lz.scrollHeight - lz.clientHeight / 2; } };
-    const buy = $('.pinfo .go');
-    new IntersectionObserver(es => $('#stick').classList.toggle('on', !es[0].isIntersecting && es[0].boundingClientRect.top < 0)).observe(buy);
+    const buy = $('#buyf');
+    const bar = () => $('#stick').classList.toggle('on', buy.getBoundingClientRect().bottom < 90); addEventListener('scroll', bar, { passive: true }); bar();
   } else if ($('#d-light')) { light = () => {}; }
 
   /* Snow: light, behind your clicks, easy to turn off */
@@ -302,5 +292,5 @@
   }
 
   if (innerWidth <= 900 && $('#filt')) $('#filt').open = false;
-  pics(); reveal();
+  pics();
 })();

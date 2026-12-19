@@ -1,8 +1,8 @@
-<?php /* build 5 */
+<?php /* build 6 */
 // Brings the database up to date by itself the first time a page loads after an update.
 // It only adds tables, columns and starter data. It never deletes anything.
 if (!isset($conn)) { http_response_code(404); exit; }
-const SCHEMA = 3;
+const SCHEMA = 4;
 
 function migrate() {
     global $conn;
@@ -26,10 +26,14 @@ function migrate() {
         "CREATE TABLE IF NOT EXISTS user_coupons (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, coupon_id INT NOT NULL, claim_key VARCHAR(40) NULL UNIQUE, expires_at DATETIME NOT NULL, used_at DATETIME NULL, order_id INT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY (user_id))$cs",
         "CREATE TABLE IF NOT EXISTS drop_days (user_id INT NOT NULL, day DATE NOT NULL, plays INT NOT NULL DEFAULT 1, bonus INT NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))$cs",
         "CREATE TABLE IF NOT EXISTS drop_state (user_id INT PRIMARY KEY, streak INT NOT NULL DEFAULT 0, last_day DATE NULL, agreed TINYINT NOT NULL DEFAULT 0)$cs",
+        "CREATE TABLE IF NOT EXISTS questions (id INT AUTO_INCREMENT PRIMARY KEY, product_id INT NOT NULL, user_id INT NOT NULL, body VARCHAR(500) NOT NULL, answer TEXT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY (product_id))$cs",
         "CREATE TABLE IF NOT EXISTS login_tries (ip VARCHAR(45) NOT NULL, at INT NOT NULL, KEY (ip, at))$cs",
     ];
     $cols = [
-        'products' => ['Market_Price DECIMAL(10,2) NULL', 'Gallery TEXT NULL', 'Options TEXT NULL', "Cond VARCHAR(40) NOT NULL DEFAULT 'New'", 'Demo TINYINT NOT NULL DEFAULT 0'],
+        'products' => ['Market_Price DECIMAL(10,2) NULL', 'Gallery TEXT NULL', 'Options TEXT NULL', "Cond VARCHAR(40) NOT NULL DEFAULT 'New'", 'Demo TINYINT NOT NULL DEFAULT 0',
+            "Brand VARCHAR(80) NOT NULL DEFAULT ''", "SKU VARCHAR(60) NOT NULL DEFAULT ''", "Subcat VARCHAR(80) NOT NULL DEFAULT ''", 'Features TEXT NULL', 'Specs TEXT NULL', 'In_Box TEXT NULL', 'Size_Chart TEXT NULL',
+            'Stock INT NULL', 'Ship_Min INT NOT NULL DEFAULT 0', 'Ship_Max INT NOT NULL DEFAULT 0', "Ships_From VARCHAR(80) NOT NULL DEFAULT ''", "Warranty VARCHAR(300) NOT NULL DEFAULT ''", "Return_Note VARCHAR(300) NOT NULL DEFAULT ''", "Safety VARCHAR(500) NOT NULL DEFAULT ''",
+            'Cost DECIMAL(10,2) NULL', "Supplier_URL VARCHAR(500) NOT NULL DEFAULT ''"],
         'orders' => ['discount DECIMAL(10,2) NOT NULL DEFAULT 0', "coupon_label VARCHAR(80) NOT NULL DEFAULT ''", "tracking VARCHAR(120) NOT NULL DEFAULT ''"],
         'order_items' => ["opt VARCHAR(200) NOT NULL DEFAULT ''", "image VARCHAR(500) NOT NULL DEFAULT ''"],
     ];
@@ -57,21 +61,23 @@ function migrate() {
             ] as $c) run('INSERT INTO coupons (label,kind,value,min_sub,days,source,weight) VALUES (?,?,?,?,?,?,?)', 'ssddisi', $c);
         }
         // If the samples file is still uploading, leave the version alone so the next visit tries again.
-        $ready = setting('demo_loaded') === 'removed' || row('SELECT ID FROM products WHERE Demo=1 LIMIT 1') || load_demo() > 0;
-        if ($ready) set_setting('schema', (string)SCHEMA);
+        if (setting('demo_loaded') === 'removed' || load_demo() >= 0) set_setting('schema', (string)SCHEMA);
     }
     $conn->query("DO RELEASE_LOCK('pyne_migrate')");
 }
 
 // Sample products, so the store looks full until the real catalog is in. Removable in Admin > Settings.
+// Adds the missing ones and refreshes the ones already there. Returns how many were added, or -1 if the file isn't ready.
 function load_demo() {
     $data = json_decode((string)@file_get_contents(__DIR__ . '/assets/samples.json'), true);
-    if (!is_array($data)) return 0;
+    if (!is_array($data) || !isset($data[0]['specs'])) return -1;
     $n = 0;
+    $cols = ['Price', 'Description', 'Image_URL', 'Category', 'Market_Price', 'Gallery', 'Options', 'Brand', 'SKU', 'Subcat', 'Features', 'Specs', 'In_Box', 'Size_Chart', 'Stock', 'Ship_Min', 'Ship_Max', 'Safety', 'Name'];
+    $t = 'dsssdsssssssssiiiss';
     foreach ($data as $p) {
-        if (row('SELECT ID FROM products WHERE Demo=1 AND Name=?', 's', [$p['name']])) continue;
-        $n += run('INSERT INTO products (Name,Price,Description,Image_URL,Category,Market_Price,Gallery,Options,Cond,Demo) VALUES (?,?,?,?,?,?,?,?,?,1)', 'sdsssdsss',
-            [$p['name'], $p['price'], $p['desc'], $p['image'], $p['cat'], $p['was'], implode("\n", $p['gallery']), json_encode($p['options'], JSON_UNESCAPED_UNICODE), 'New']) > 0 ? 1 : 0;
+        $v = [$p['price'], $p['desc'], $p['image'], $p['cat'], $p['was'], implode("\n", $p['gallery']), json_encode($p['options'], JSON_UNESCAPED_UNICODE), $p['brand'], $p['sku'], $p['subcat'], implode("\n", $p['features']), implode("\n", $p['specs']), implode("\n", $p['inbox']), implode("\n", $p['sizes']), $p['stock'], $p['ship'][0], $p['ship'][1], $p['safety'], $p['name']];
+        if (row('SELECT ID FROM products WHERE Demo=1 AND Name=?', 's', [$p['name']])) run('UPDATE products SET ' . implode('=?,', array_slice($cols, 0, -1)) . '=? WHERE Demo=1 AND Name=?', $t, $v);
+        elseif (run('INSERT INTO products (' . implode(',', $cols) . ',Demo) VALUES (' . str_repeat('?,', count($cols)) . '1)', $t, $v) > 0) $n++;
     }
     return $n;
 }

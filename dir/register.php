@@ -1,4 +1,4 @@
-<?php /* build 5 */
+<?php /* build 6 */
 require 'db-connect.php';
 $next = safe_next($_POST['next'] ?? ($_GET['next'] ?? 'index.php'));
 if (uid()) go($next);
@@ -22,5 +22,5 @@ $title = 'Create an account – Pyne'; $plain = true; include 'header.php';
 <label>Email <input type="email" name="email" value="<?= e($email) ?>" autocomplete="email" maxlength="190" required></label>
 <label>Password <input type="password" name="password" autocomplete="new-password" minlength="8" required><small>At least 8 characters</small></label>
 <button class="btn big" type="submit">Create account</button></form>
-<p class="hint">Already have one? <a href="login.php?next=<?= urlencode($next) ?>">Sign in</a></p></div><img src="assets/img/hero-gift-s.webp" alt="" width="1000" height="430"></div>
+<p class="hint">Already have one? <a href="login.php?next=<?= urlencode($next) ?>">Sign in</a></p></div></div>
 <?php include 'footer.php'; ?>
