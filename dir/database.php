@@ -1,8 +1,8 @@
-<?php /* build 7 */
+<?php /* build 8 */
 // Brings the database up to date by itself the first time a page loads after an update.
 // It only adds tables, columns and starter data. It never deletes anything.
 if (!isset($conn)) { http_response_code(404); exit; }
-const SCHEMA = 5;
+const SCHEMA = 6;
 
 function migrate() {
     global $conn;
@@ -60,6 +60,9 @@ function migrate() {
             $try("ALTER TABLE $t ADD COLUMN $c");
         }
     }
+    // Keeps pages quick once there are thousands of products.
+    $idx = array_column(rows('SHOW INDEX FROM products'), 'Key_name');
+    foreach (['pyne_cat' => 'Category(60), ID', 'pyne_sku' => 'SKU(40)', 'pyne_name' => 'Name(60)'] as $k => $c) if (!in_array($k, $idx, true)) $conn->query("ALTER TABLE products ADD INDEX $k ($c)");
     if ($ok) {
         if (!row('SELECT id FROM coupons LIMIT 1')) {
             foreach ([

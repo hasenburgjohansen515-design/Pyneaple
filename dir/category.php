@@ -1,4 +1,4 @@
-<?php /* build 7 */
+<?php /* build 8 */
 require 'db-connect.php';
 $f = filters_from_get(); $q = $f['q']; $cat = $f['cat'];
 $total = find_products($f, 0, 1, true); $items = find_products($f, 0, 30); $fc = facets($f); $list = get('view') === 'list';

@@ -1,4 +1,4 @@
-<?php /* build 7 */
+<?php /* build 8 */
 require 'db-connect.php';
 $title = 'Pyne: electronics, home, toys, clothing and more';
 $cats = categories();

@@ -1,4 +1,4 @@
-<?php /* build 7 */
+<?php /* build 8 */
 require 'db-connect.php';
 $id = (int)($_GET['id'] ?? 0);
 $p = row('SELECT * FROM products WHERE ID=?', 'i', [$id]);

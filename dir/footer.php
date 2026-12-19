@@ -24,4 +24,4 @@
 <script src="<?= asset('app.js') ?>" defer onerror="document.documentElement.classList.remove('js')"></script>
 </body>
 </html>
-<?php /* build 7 */ ?>
+<?php /* build 8 */ ?>

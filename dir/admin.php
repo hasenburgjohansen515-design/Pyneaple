@@ -1,4 +1,4 @@
-<?php /* build 7 */
+<?php /* build 8 */
 require 'db-connect.php';
 $msg = ''; $bad = false; $plain = true;
 if (isset($_POST['admin_pw'])) {
@@ -64,9 +64,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['do'])) {
     }
     if ($do === 'delete') { run('DELETE FROM products WHERE ID=?', 'i', [$id]); run('DELETE FROM list_items WHERE product_id=?', 'i', [$id]); say('products', 'Product deleted.'); }
     if ($do === 'import') {
-        $data = is_uploaded_file($_FILES['json']['tmp_name'] ?? '') ? json_decode(file_get_contents($_FILES['json']['tmp_name']), true) : null;
-        if (!is_array($data)) say('products', 'That file isn’t valid JSON.');
-        $n = 0; $up = 0; $fill = isset($_POST['fill']);
+        $data = []; @set_time_limit(120);
+        foreach ((array)($_FILES['json']['tmp_name'] ?? []) as $f) {
+            $d = is_uploaded_file($f) ? json_decode(file_get_contents($f), true) : null;
+            if (!is_array($d)) say('products', 'Nothing imported. One of those files isn’t valid JSON, or it was too big to upload.');
+            $data = array_merge($data, array_values($d));
+        }
+        $n = 0; $up = 0; $chg = 0; $skip = 0; $fill = isset($_POST['fill']);
         // Accepts text, a list, or a {"Material": "Steel"} style object and turns it into one entry per line.
         $txt = function ($v, $max = 3000) {
             if (is_array($v)) { $o = []; foreach ($v as $k => $x) if (is_scalar($x) && trim((string)$x) !== '') $o[] = (is_int($k) ? '' : $k . ': ') . trim((string)$x); $v = implode("\n", $o); }
@@ -74,22 +78,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['do'])) {
         };
         foreach ($data as $r) {
             if (!is_array($r)) continue;
-            $name = $txt($r['title'] ?? '', 255); $price = round((float)($r['price'] ?? 0), 2); if ($name === '' || $price <= 0) continue;
+            $name = $txt($r['title'] ?? '', 255); $price = round((float)($r['price'] ?? 0), 2); $sku = $txt($r['sku'] ?? '', 60);
+            $stock = isset($r['stock']) && is_numeric($r['stock']) ? max(0, (int)$r['stock']) : null;
+            $old = $sku !== '' ? row('SELECT * FROM products WHERE SKU=? AND Demo=0', 's', [$sku]) : null;
+            if (!empty($r['update'])) {   // a recheck from Pyne Finder: only price, cost, stock and delivery days change
+                if (!$old) { $skip++; continue; }
+                run('UPDATE products SET Price=?, Cost=?, Stock=?, Ship_Min=?, Ship_Max=? WHERE ID=?', 'ddiiii', [$price > 0 ? $price : (float)$old['Price'], (float)($r['scraped_price'] ?? $old['Cost']), $stock, (int)($r['delivery_days_min'] ?? $old['Ship_Min']), (int)($r['delivery_days_max'] ?? $old['Ship_Max']), (int)$old['ID']]); $chg++; continue;
+            }
+            if ($name === '' || $price <= 0) { $skip++; continue; }
+            $opts = [];
+            foreach (is_array($r['options'] ?? null) ? $r['options'] : [] as $g) {
+                if (!is_array($g) || !is_array($g['values'] ?? null)) continue;
+                $vals = [];
+                foreach (array_slice($g['values'], 0, 60) as $v) {
+                    $l = $txt(is_array($v) ? ($v['label'] ?? '') : $v, 40); if ($l === '') continue;
+                    $x = ['label' => $l]; if (is_array($v) && is_string($v['img'] ?? null) && ok_img($v['img'])) $x['img'] = ok_img($v['img']);
+                    if (is_array($v) && is_string($v['hex'] ?? null) && preg_match('/^#[0-9a-f]{6}$/i', $v['hex'])) $x['hex'] = $v['hex'];
+                    $vals[] = $x;
+                }
+                if ($vals) $opts[] = ['name' => $txt($g['name'] ?? '', 40) ?: 'Style', 'values' => $vals];
+            }
             $sp = $r['specs'] ?? []; $imgs = array_values(array_filter(array_map(function ($u) { return is_string($u) ? ok_img($u) : ''; }, array_merge([$r['image_url'] ?? ''], is_array($r['images'] ?? null) ? $r['images'] : []))));
             $src = $txt($r['source_url'] ?? '', 500); $cost = (float)($r['scraped_price'] ?? 0);
-            $set = ['Description' => $txt($r['description'] ?? '', 5000), 'Image_URL' => $imgs[0] ?? '', 'Category' => $txt($r['category'] ?? '', 100), 'Cond' => $txt($r['condition'] ?? '', 40) ?: 'New', 'Gallery' => implode("\n", array_slice($imgs, 1, 8)), 'Brand' => $txt($r['brand'] ?? '', 80), 'SKU' => $txt($r['sku'] ?? '', 60), 'Subcat' => $txt($r['subcategory'] ?? '', 80),
+            $set = ['Description' => $txt($r['description'] ?? '', 5000), 'Image_URL' => $imgs[0] ?? '', 'Category' => $txt($r['category'] ?? '', 100), 'Cond' => $txt($r['condition'] ?? '', 40) ?: 'New', 'Gallery' => implode("\n", array_slice($imgs, 1, 8)), 'Brand' => $txt($r['brand'] ?? '', 80), 'SKU' => $sku, 'Options' => $opts ? json_encode($opts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '', 'Subcat' => $txt($r['subcategory'] ?? '', 80),
                 'Features' => $txt($r['features'] ?? ''), 'Specs' => $txt($sp, 5000), 'In_Box' => $txt($r['in_the_box'] ?? ''), 'Ships_From' => $txt($r['ships_from'] ?? '', 80), 'Warranty' => $txt($r['warranty'] ?? '', 300), 'Safety' => $txt($r['safety'] ?? '', 500), 'Supplier_URL' => preg_match('#^https?://#i', $src) ? $src : ''];
-            if ($old = row('SELECT * FROM products WHERE Name=? AND Demo=0', 's', [$name])) {
-                if (!$fill) continue;
+            if ($old = $old ?: row('SELECT * FROM products WHERE Name=? AND Demo=0', 's', [$name])) {
+                if (!$fill) { $skip++; continue; }
                 $set = array_filter($set, function ($v, $k) use ($old) { return $v !== '' && trim((string)($old[$k] ?? '')) === ''; }, ARRAY_FILTER_USE_BOTH);   // only fills in blanks
                 if ($set && run('UPDATE products SET ' . implode('=?,', array_keys($set)) . '=? WHERE ID=?', str_repeat('s', count($set)) . 'i', array_merge(array_values($set), [(int)$old['ID']])) > 0) $up++;
                 continue;
             }
-            $set += ['Name' => $name, 'Price' => $price, 'Market_Price' => (float)($r['regular_market_price'] ?? 0), 'Cost' => $cost > 0 ? $cost : null, 'Ship_Min' => max(0, (int)($r['delivery_days_min'] ?? 0)), 'Ship_Max' => max(0, (int)($r['delivery_days_max'] ?? 0))];
+            $set += ['Name' => $name, 'Price' => $price, 'Market_Price' => (float)($r['regular_market_price'] ?? 0), 'Cost' => $cost > 0 ? $cost : null, 'Stock' => $stock, 'Ship_Min' => max(0, (int)($r['delivery_days_min'] ?? 0)), 'Ship_Max' => max(0, (int)($r['delivery_days_max'] ?? 0))];
             $t = ''; foreach ($set as $x) $t .= is_int($x) ? 'i' : (is_float($x) ? 'd' : 's');
             if (run('INSERT INTO products (' . implode(',', array_keys($set)) . ') VALUES (' . implode(',', array_fill(0, count($set), '?')) . ')', $t, array_values($set)) > 0) $n++;
         }
-        say('products', "Imported $n new product" . ($n === 1 ? '' : 's') . ($fill ? " and filled in blanks on $up." : '. Anything already here was skipped.'));
+        say('products', "Imported $n new product" . ($n === 1 ? '' : 's') . '.' . ($chg ? " Updated $chg." : '') . ($up ? " Filled in blanks on $up." : '') . ($skip ? " Skipped $skip already here or missing a name or price." : ''));
     }
     if ($do === 'answer') { $x = post('answer', 2000); run('UPDATE questions SET answer=? WHERE id=?', 'si', [$x === '' ? null : $x, $id]); say('questions', $x === '' ? 'Answer removed.' : 'Answer posted.'); }
     if ($do === 'delq') { run('DELETE FROM questions WHERE id=?', 'i', [$id]); say('questions', 'Question deleted.'); }
@@ -125,8 +148,9 @@ $tabs = ['orders' => 'Orders', 'products' => 'Products', 'questions' => 'Questio
 <address><?= e($o['ship_name']) ?><br><?= e($o['ship_address']) ?><br><?= e($o['ship_city']) ?>, <?= e($o['ship_state']) ?> <?= e($o['ship_zip']) ?><br><small><?= e(($o['username'] ?? 'Former member') . ', ' . ($o['email'] ?? '')) ?></small></address>
 <form method="post" class="form"><?= csrf_field() ?><input type="hidden" name="do" value="order"><input type="hidden" name="id" value="<?= (int)$o['id'] ?>"><label>Status <select name="status"><?php foreach (STATUSES as $s): ?><option<?= $s === $o['status'] ? ' selected' : '' ?>><?= $s ?></option><?php endforeach; ?></select></label><label>Tracking <input name="tracking" maxlength="120" value="<?= e($o['tracking']) ?>"></label><button class="btn">Save</button></form></div></section><?php endforeach; ?>
 
-<?php elseif ($tab === 'products'): $ed = (int)get('edit') ? row('SELECT * FROM products WHERE ID=?', 'i', [(int)get('edit')]) : null; $list = rows('SELECT * FROM products ORDER BY Demo, ID DESC'); ?>
-<div class="two flip"><div><h2><?= count($list) ?> products</h2><ul class="lines mini"><?php foreach ($list as $p): ?><li><a class="lt" href="product.php?id=<?= (int)$p['ID'] ?>"><?= img(main_img($p)) ?></a><div class="li"><a href="admin.php?tab=products&amp;edit=<?= (int)$p['ID'] ?>"><?= e($p['Name']) ?></a><small><?= e($p['Category']) ?>, <?= money($p['Price']) ?><?= stock($p) !== null ? ', ' . stock($p) . ' in stock' : '' ?><?= (float)($p['Cost'] ?? 0) > 0 ? ', ' . money($p['Price'] - $p['Cost']) . ' over cost' : '' ?><?= (int)$p['Demo'] ? ', sample' : '' ?><?php $miss = array_keys(array_filter(['photo' => !ok_img($p['Image_URL']), 'category' => !$p['Category'], 'description' => !$p['Description'], 'specs' => !$p['Specs'], 'delivery time' => !$p['Ship_Max']])); if ($miss && !(int)$p['Demo']) echo '<br><span class="low">Missing: ' . implode(', ', $miss) . '</span>'; ?></small></div><form method="post" data-confirm="Delete this product?"><?= csrf_field() ?><input type="hidden" name="do" value="delete"><input type="hidden" name="id" value="<?= (int)$p['ID'] ?>"><button class="lnk" aria-label="Delete <?= e($p['Name']) ?>">Delete</button></form></li><?php endforeach; ?></ul></div>
+<?php elseif ($tab === 'products'): $ed = (int)get('edit') ? row('SELECT * FROM products WHERE ID=?', 'i', [(int)get('edit')]) : null; $pq = get('pq', 80); $like = '%' . addcslashes($pq, '%_\\') . '%'; $tot = (int)(row('SELECT COUNT(*) n FROM products WHERE Name LIKE ? OR SKU LIKE ?', 'ss', [$like, $like])['n'] ?? 0); $pages = max(1, (int)ceil($tot / 50)); $pg = min($pages, max(1, (int)get('pg')));
+$list = rows('SELECT * FROM products WHERE Name LIKE ? OR SKU LIKE ? ORDER BY Demo, ID DESC LIMIT 50 OFFSET ' . (($pg - 1) * 50), 'ss', [$like, $like]); $to = function ($n) use ($pq) { return 'admin.php?' . e(http_build_query(['tab' => 'products', 'pq' => $pq, 'pg' => $n])); }; ?>
+<div class="two flip"><div><h2><?= number_format($tot) ?> products</h2><form class="form" style="margin-bottom:10px"><input type="hidden" name="tab" value="products"><label>Find a product <input type="search" name="pq" value="<?= e($pq) ?>" placeholder="Name or item number"></label></form><ul class="lines mini"><?php foreach ($list as $p): ?><li><a class="lt" href="product.php?id=<?= (int)$p['ID'] ?>"><?= img(main_img($p)) ?></a><div class="li"><a href="admin.php?tab=products&amp;edit=<?= (int)$p['ID'] ?>"><?= e($p['Name']) ?></a><small><?= e($p['Category']) ?>, <?= money($p['Price']) ?><?= stock($p) !== null ? ', ' . stock($p) . ' in stock' : '' ?><?= (float)($p['Cost'] ?? 0) > 0 ? ', ' . money($p['Price'] - $p['Cost']) . ' over cost' : '' ?><?= (int)$p['Demo'] ? ', sample' : '' ?><?php $miss = array_keys(array_filter(['photo' => !ok_img($p['Image_URL']), 'category' => !$p['Category'], 'description' => !$p['Description'], 'specs' => !$p['Specs'], 'delivery time' => !$p['Ship_Max']])); if ($miss && !(int)$p['Demo']) echo '<br><span class="low">Missing: ' . implode(', ', $miss) . '</span>'; ?></small></div><form method="post" data-confirm="Delete this product?"><?= csrf_field() ?><input type="hidden" name="do" value="delete"><input type="hidden" name="id" value="<?= (int)$p['ID'] ?>"><button class="lnk" aria-label="Delete <?= e($p['Name']) ?>">Delete</button></form></li><?php endforeach; ?></ul><?php if ($pages > 1): ?><p><?php if ($pg > 1): ?><a href="<?= $to($pg - 1) ?>">Previous</a> <?php endif; ?>Page <?= $pg ?> of <?= $pages ?><?php if ($pg < $pages): ?> <a href="<?= $to($pg + 1) ?>">Next</a><?php endif; ?></p><?php endif; ?></div>
 <div><form method="post" action="admin.php?tab=products" enctype="multipart/form-data" class="form panel"><?= csrf_field() ?><input type="hidden" name="do" value="save"><input type="hidden" name="id" value="<?= (int)($ed['ID'] ?? 0) ?>"><h2><?= $ed ? 'Edit product' : 'Add a product' ?></h2>
 <label>Name <input name="name" maxlength="255" value="<?= e($ed['Name'] ?? '') ?>" required></label>
 <div class="f2"><label>Your price ($) <input type="number" step="0.01" min="0.01" name="price" value="<?= e($ed['Price'] ?? '') ?>" required></label><label>Usual price ($) <input type="number" step="0.01" min="0" name="market" value="<?= e($ed['Market_Price'] ?? '') ?>"></label></div>
@@ -137,7 +161,7 @@ $tabs = ['orders' => 'Orders', 'products' => 'Products', 'questions' => 'Questio
 <label>More photo links, one per line <textarea name="gallery" rows="2"><?= e($ed['Gallery'] ?? '') ?></textarea></label>
 <label>Options, one kind per line <textarea name="options" rows="3" placeholder="Color: Forest #1d5a50 | Cream #eef0ec&#10;Size: S | M | L"><?= e($ed ? show_options($ed) : '') ?></textarea><small>Add a color code or a photo link after a name to show it as a swatch or picture.</small></label>
 <details open><summary>Product details</summary><div class="form"><div class="f2"><label>Brand <input name="brand" maxlength="80" value="<?= e($ed['Brand'] ?? '') ?>"></label><label>Item number <input name="sku" maxlength="60" value="<?= e($ed['SKU'] ?? '') ?>"></label></div><label>Subcategory <input name="subcat" maxlength="80" value="<?= e($ed['Subcat'] ?? '') ?>" placeholder="Audio"></label><label>Key points, one per line <textarea name="features" rows="3"><?= e($ed['Features'] ?? '') ?></textarea></label><label>Specs, one per line <textarea name="specs" rows="6" placeholder="Material: Stainless steel&#10;Weight: 1.2 lb&#10;Dimensions: 10 x 3 x 3 in"><?= e($ed['Specs'] ?? '') ?></textarea></label><label>What’s in the box, one per line <textarea name="inbox" rows="2"><?= e($ed['In_Box'] ?? '') ?></textarea></label><label>Size chart, one row per line <textarea name="sizes" rows="3" placeholder="Size,Chest (in),Length (in)&#10;S,34 to 36,27&#10;M,38 to 40,28"><?= e($ed['Size_Chart'] ?? '') ?></textarea><small>First line is the column names. Separate columns with commas.</small></label><label>Safety or age warning <textarea name="safety" rows="2"><?= e($ed['Safety'] ?? '') ?></textarea></label><label>Warranty <input name="warranty" maxlength="300" value="<?= e($ed['Warranty'] ?? '') ?>"></label></div></details><details open><summary>Stock and delivery</summary><div class="form"><div class="f2"><label>Stock <input type="number" min="0" step="1" name="stock" value="<?= e($ed['Stock'] ?? '') ?>"><small>Blank means you don’t track it.</small></label><label>Ships from <input name="from" maxlength="80" value="<?= e($ed['Ships_From'] ?? '') ?>"></label></div><div class="f2"><label>Delivery, fewest business days <input type="number" min="0" step="1" name="ship_min" value="<?= e($ed['Ship_Min'] ?? '') ?>"></label><label>Delivery, most business days <input type="number" min="0" step="1" name="ship_max" value="<?= e($ed['Ship_Max'] ?? '') ?>"></label></div><label>Return note <input name="retnote" maxlength="300" value="<?= e($ed['Return_Note'] ?? '') ?>" placeholder="Must be unopened"></label></div></details><details open><summary>Private, never shown to shoppers</summary><div class="form"><label>What you pay ($) <input type="number" min="0" step="0.01" name="cost" value="<?= e($ed['Cost'] ?? '') ?>"></label><label>Supplier link <input name="supplier" maxlength="500" value="<?= e($ed['Supplier_URL'] ?? '') ?>"></label></div></details><button class="btn big">Save product</button><?php if ($ed): ?><a class="lnk" href="admin.php?tab=products">Add a new one instead</a><?php endif; ?></form>
-<form method="post" enctype="multipart/form-data" class="form panel"><?= csrf_field() ?><input type="hidden" name="do" value="import"><h2>Import from your scraper</h2><label>products.json <input type="file" name="json" accept=".json,application/json" required></label><p class="hint">Your cost and the supplier link are saved, but only this admin page shows them.</p><label class="ck"><input type="checkbox" name="fill"> <span>Also fill in blanks on products I already have</span></label><button class="btn">Import products</button></form></div></div>
+<form method="post" enctype="multipart/form-data" class="form panel"><?= csrf_field() ?><input type="hidden" name="do" value="import"><h2>Import from Pyne Finder</h2><label>Product files <input type="file" name="json[]" multiple accept=".json,application/json" required></label><p class="hint">Your cost and the supplier link are saved, but only this admin page shows them. Update files change price, stock and delivery days on products you already have.</p><label class="ck"><input type="checkbox" name="fill"> <span>Also fill in blanks on products I already have</span></label><button class="btn">Import products</button></form></div></div>
 
 <?php elseif ($tab === 'questions'): $qs = rows('SELECT q.*, p.Name, u.username FROM questions q LEFT JOIN products p ON p.ID=q.product_id LEFT JOIN users u ON u.id=q.user_id ORDER BY q.answer IS NOT NULL, q.id DESC LIMIT 100'); ?>
 <?php if (!$qs): ?><p class="hint">No questions yet. Shoppers can ask from any product page.</p><?php endif; ?>

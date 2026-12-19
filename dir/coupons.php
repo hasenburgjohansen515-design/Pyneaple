@@ -1,4 +1,4 @@
-<?php /* build 7 */
+<?php /* build 8 */
 require 'db-connect.php';
 $w = uid() ? wallet() : []; $title = 'Coupons – Pyne'; include 'header.php'; $cps = collectible();
 ?>
