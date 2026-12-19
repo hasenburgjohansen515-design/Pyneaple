@@ -1,0 +1,3 @@
+dir/config.local.php
+*.lock
+__pycache__/

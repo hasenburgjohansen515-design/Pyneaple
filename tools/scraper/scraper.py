@@ -107,7 +107,7 @@ class EnterprisePricingPipeline:
                 self._browser = None
 
     # ------------------------------------------------------------------
-    # Tab-based screxport GROQ_API_KEY="gsk_yOuRaCtUaLkEyHeRe..."ng — one tab per URL, safe for ThreadPoolExecutor
+    # Tab-based scraping — one tab per URL, safe for ThreadPoolExecutor
     # ------------------------------------------------------------------
 
     def _scrape_in_new_tab(self, url: str) -> dict | None:

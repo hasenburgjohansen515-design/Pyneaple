@@ -1,75 +1,37 @@
 <?php
-// =========================================================
-// 1. DATABASE CONNECTION DETAILS (FILL IN YOUR CREDENTIALS!)
-// =========================================================
-$servername = "sql306.infinityfree";         // e.g., 'sql306.infinityfree.com'
-$username = "if0_40186534";            // Your database username
-$password = "jVk4LoBbCas";            // Your database password (NOT your cPanel password)
-$dbname = "if0_40186534_Pyneaple_shop";    // Your database name    
-
-$conn = new mysqli($servername, $username, $password, $dbname);
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
-}
-
-$message = '';
-
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    // Sanitize user input
-    $user = $conn->real_escape_string($_POST['username']);
-    $email = $conn->real_escape_string($_POST['email']);
-    $pass = $_POST['password'];
-
-    // ⚠️ CRITICAL: HASH THE PASSWORD for secure storage!
-    $hashed_password = password_hash($pass, PASSWORD_DEFAULT);
-
-    // Use prepared statements for security
-    $sql = "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("sss", $user, $email, $hashed_password);
-
-    if ($stmt->execute()) {
-        $message = "Registration successful! You can now log in.";
-    } else {
-        // Error will occur if username or email already exists
-        // Error code 1062 is a duplicate entry error
-        if ($conn->errno == 1062) {
-             $message = "Error: That username or email is already registered.";
-        } else {
-             $message = "Error: " . $conn->error;
+require 'db-connect.php';
+if (!empty($_SESSION['uid'])) go('index.php');
+$err = ''; $user = ''; $email = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = trim($_POST['username'] ?? ''); $email = trim($_POST['email'] ?? ''); $pass = $_POST['password'] ?? '';
+    if (!csrf_ok()) $err = 'Your session expired. Please try again.';
+    elseif (!preg_match('/^[A-Za-z0-9_]{3,30}$/', $user)) $err = 'Username must be 3–30 letters, numbers, or underscores.';
+    elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'Enter a valid email address.';
+    elseif (strlen($pass) < 8) $err = 'Password must be at least 8 characters.';
+    else {
+        $hash = password_hash($pass, PASSWORD_DEFAULT);
+        $st = $conn->prepare('INSERT INTO users (username, email, password_hash) VALUES (?,?,?)');
+        $st->bind_param('sss', $user, $email, $hash);
+        if ($st->execute()) {
+            session_regenerate_id(true);
+            $_SESSION['uid'] = $conn->insert_id; $_SESSION['username'] = $user;
+            go('index.php');
         }
+        $err = $conn->errno == 1062 ? 'That username or email is already registered. Try logging in.' : 'We couldn\'t create your account. Run schema.sql, then try again.';
     }
-    $stmt->close();
 }
-$conn->close();
+$title = 'Create account – Pyne';
+include 'header.php';
 ?>
-
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Register - Pyneaple Shop</title>
-    <link rel="stylesheet" href="styles.css"> 
-</head>
-<body>
-    <div class="container">
-        <h1>Create Your Account</h1>
-        
-        <?php if (!empty($message)) echo "<p style='text-align:center; color:#1e4000; font-weight:bold;'>$message</p>"; ?>
-        
-        <form method="POST" action="register.php" class="search-form" 
-              style="flex-direction: column; max-width: 400px; margin: 20px auto; border: 1px solid #ced4da; padding: 20px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.05);">
-            
-            <input type="text" name="username" placeholder="Username" required 
-                   style="margin-bottom: 15px; padding: 10px; border-radius: 5px; width: 100%; border: 1px solid #ced4da;">
-            
-            <input type="email" name="email" placeholder="Email" required 
-                   style="margin-bottom: 15px; padding: 10px; border-radius: 5px; width: 100%; border: 1px solid #ced4da;">
-            
-            <input type="password" name="password" placeholder="Password" required 
-                   style="margin-bottom: 20px; padding: 10px; border-radius: 5px; width: 100%; border: 1px solid #ced4da;">
-                   
-            <button type="submit" style="background-color: #ffb800; color: #343a40; border: none; padding: 12px; border-radius: 5px; cursor: pointer; font-weight: 600;">Register</button>
-        </form>
-    </div>
-</body>
-</html>
+<section class="sec narrow">
+<h2>Create your account</h2>
+<?php if ($err): ?><p class="flash err" role="alert"><?= e($err) ?></p><?php endif; ?>
+<form method="post" class="form"><?= csrf_field() ?>
+<label>Username<input name="username" value="<?= e($user) ?>" autocomplete="username" required></label>
+<label>Email<input type="email" name="email" value="<?= e($email) ?>" autocomplete="email" required></label>
+<label>Password (8+ characters)<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+<button class="btn" type="submit">Create account</button>
+<p class="note">Already have an account? <a href="login.php"><u>Log in</u></a></p>
+</form>
+</section>
+<?php include 'footer.php'; ?>

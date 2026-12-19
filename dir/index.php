@@ -1,144 +1,77 @@
 <?php
-session_start(); // <<< IMPORTANT: Start the session for user login status
-
-// =========================================================
-// 1. DATABASE CONNECTION DETAILS (FILL IN YOUR CREDENTIALS!)
-// =========================================================
-$servername = "sql306.infinityfree";         // e.g., 'sql306.infinityfree.com'
-$username = "if0_40186534";            // Your database username
-$password = "jVk4LoBbCas";            // Your database password (NOT your cPanel password)
-$dbname = "if0_40186534_Pyneaple_shop";     
-
-$conn = new mysqli($servername, $username, $password, $dbname);
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+require 'db-connect.php';
+$title = 'Pyne – Shop everything';
+$cats = categories();
+$deals = rows("SELECT * FROM products WHERE Market_Price > Price ORDER BY (1 - Price / Market_Price) DESC LIMIT 12");
+$all = rows("SELECT * FROM products ORDER BY ID DESC LIMIT 24");
+$recent = [];
+if (!empty($_SESSION['recent'])) {
+    $ids = array_slice($_SESSION['recent'], 0, 8);
+    $by = [];
+    foreach (rows('SELECT * FROM products WHERE ID IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', str_repeat('i', count($ids)), $ids) as $r) $by[$r['ID']] = $r;
+    foreach ($ids as $i) if (isset($by[$i])) $recent[] = $by[$i];
 }
-
-// =========================================================
-// 2. SQL QUERY LOGIC (Includes Search and Image_URL)
-// =========================================================
-$sql = "SELECT ID, Name, Price, Description, Image_URL FROM products"; 
-
-if (isset($_GET['search_query']) && !empty($_GET['search_query'])) {
-    
-    // Sanitize user input to prevent SQL Injection
-    $query = $conn->real_escape_string($_GET['search_query']);
-    
-    // Modify the SQL query to filter results
-    $sql .= " WHERE Name LIKE '%{$query}%' OR Description LIKE '%{$query}%'";
-}
-
-$result = $conn->query($sql);
+$maxOff = $deals ? max(array_map('discount', $deals)) : 0;
+$slides = [
+    ['New arrivals, fresh finds', 'Browse everything we just added.', 'See what\'s new', 'category.php', '🎁', '#0f4c45,#1f8a70'],
+    [$maxOff ? "Top deals, up to $maxOff% off" : 'Top deals', 'Our biggest price drops right now.', 'Shop deals', 'category.php?sort=deals', '🏷️', '#b23a00,#ff8a1f'],
+    [($cats[0] ?? 'Everything') . ', all in one place', 'Compare, pick, and check out in minutes.', 'Shop ' . ($cats[0] ?? 'now'), 'category.php' . ($cats ? '?cat=' . urlencode($cats[0]) : ''), '🛍️', '#4b2a7b,#a05bd6'],
+    ['Free shipping on orders $25+', 'Create an account and check out faster.', 'Join Pyne', 'register.php', '📦', '#12304f,#2f80c9'],
+];
+include 'header.php';
 ?>
+<section class="hero">
+<aside class="side" aria-label="Categories">
+<?php foreach (array_slice($cats, 0, 10) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"><?= e($c) ?></a><?php endforeach; ?>
+</aside>
+<div class="car" id="car">
+<?php foreach ($slides as $i => $s): ?>
+<div class="slide <?= $i ? '' : 'on' ?>" style="background:linear-gradient(120deg,<?= $s[5] ?>)"><div><h2><?= e($s[0]) ?></h2><p><?= e($s[1]) ?></p><a class="btn" href="<?= e($s[3]) ?>"><?= e($s[2]) ?></a></div><div class="em"><?= $s[4] ?></div></div>
+<?php endforeach; ?>
+<button class="arr l" aria-label="Previous slide">‹</button><button class="arr r" aria-label="Next slide">›</button>
+<div class="dots"></div>
+</div>
+<div class="mini">
+<div class="box">
+<?php if (!empty($_SESSION['uid'])): ?>
+<h3>Hi, <?= e($_SESSION['username']) ?></h3><a class="btn" href="cart.php" style="display:block;text-align:center">View your cart</a>
+<?php else: ?>
+<h3>Sign in for faster checkout</h3><a class="btn" href="login.php" style="display:block;text-align:center">Sign in / Register</a>
+<?php endif; ?>
+</div>
+<div class="box"><h3>Shop by category</h3><div class="g">
+<?php foreach (array_slice($cats, 0, 4) as $c): ?><a href="category.php?cat=<?= urlencode($c) ?>"><span><?= emoji_for($c) ?></span><?= e($c) ?></a><?php endforeach; ?>
+</div></div>
+</div>
+</section>
 
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Pyneaple</title>
-    <link rel="stylesheet" href="styles.css"> 
-    <link rel="icon" href="favicon.ico" type="image/x-icon"> 
-</head>
-<body>
-    <div class="container">
-        
-        <header class="header-top-tier">
-            
-            <div class="header-logo">
-                <a href="index.php">Pyne</a>
-            </div>
-            
-            <form action="index.php" method="GET" class="search-form-header">
-                <input type="text" name="search_query" placeholder="Search for products, brands, or deals...">
-                <button type="submit">Search</button> 
-            </form>
+<?php if (!$all): ?>
+<section class="sec"><div class="sh"><h2>No products yet</h2></div><p>Add products from the <a href="admin.php"><u>admin page</u></a>, or import your products.json there.</p></section>
+<?php else: ?>
 
-            <div class="header-controls">
-                <?php 
-                    // Non-functional placeholders for settings/language
-                    echo "<a href='#' title='Settings'><i class='icon'>⚙️</i></a>";
-                    echo "<a href='#' title='Language'><i class='icon'>🌐</i></a>";
-                    
-                    if (isset($_SESSION['username'])) {
-                        // User is logged in
-                        echo "<a href='#' title='Your Account' class='control-account'>Hi, " . htmlspecialchars($_SESSION['username']) . "</a>";
-                        echo "<a href='logout.php' title='Log Out'><i class='icon'>➡️</i></a>";
-                    } else {
-                        // User is not logged in
-                        echo "<a href='register.php' title='Create Account'>Register</a>";
-                        echo "<a href='login.php' title='Log In'>Log In</a>";
-                    }
-                ?>
-                <a href="#" title="Shopping Cart" class="control-cart"><i class="icon">🛒</i> Cart</a>
-            </div>
-        </header>
+<?php if ($deals): ?>
+<section class="sec"><div class="sh"><h2><span class="bolt">⚡</span> Top deals</h2><a href="category.php?sort=deals">See all</a></div>
+<button class="sa l" aria-label="Scroll left">‹</button><button class="sa r" aria-label="Scroll right">›</button>
+<div class="row"><?php foreach ($deals as $p) echo card($p); ?></div></section>
+<?php endif; ?>
 
-        <nav class="header-nav-tier">
-            <a href="#">Daily Deals</a>
-            <a href="#">Clothing</a>
-            <a href="#">Gaming</a>
-            <a href="#">Tools</a>
-            <a href="#">Groceries</a>
-            <a href="#">Electronics</a>
-        </nav>
-        
-        <section class="header-image-tier">
-            <div class="top-banner-placeholder" style="background-color: #6a994e;">
-                <h2>Shop the Pyneaple Collection!</h2>
-                <p>New arrivals and exclusive member deals inside.</p>
-                <button class="banner-cta">Shop Now</button>
-            </div>
-            
-            <div class="category-quick-links">
-                <a href="#" class="quick-link-item" style="background-color: #fca311;">🍍 Fruits</a>
-                <a href="#" class="quick-link-item" style="background-color: #e5989b;">👕 Apparel</a>
-                <a href="#" class="quick-link-item" style="background-color: #0077b6;">🎮 Tech</a>
-            </div>
-        </section>
-        
-        <h1 style="visibility: hidden; height: 0; margin: 0;">Product Index</h1>
-        
-        <?php
-        // 3. DISPLAY PRODUCTS
-        if ($result && $result->num_rows > 0) {
-            
-            // OPEN THE GRID CONTAINER
-            echo "<div class='product-grid'>";
-            
-            while($row = $result->fetch_assoc()) {
-                
-                // OPEN THE PRODUCT CARD (product-item)
-                echo "<div class='product-item'>"; 
+<div class="tiles">
+<?php foreach (array_slice($cats, 0, 4) as $c): ?>
+<div class="tile"><h3><?= e($c) ?></h3><div class="g">
+<?php foreach (rows('SELECT * FROM products WHERE Category=? ORDER BY ID DESC LIMIT 4', 's', [$c]) as $p): ?>
+<a href="product.php?id=<?= (int)$p['ID'] ?>" title="<?= e($p['Name']) ?>"><?= thumb($p) ?></a>
+<?php endforeach; ?></div>
+<a class="lk" href="category.php?cat=<?= urlencode($c) ?>">Shop <?= e($c) ?></a></div>
+<?php endforeach; ?>
+</div>
 
-                    // IMAGE DISPLAY LOGIC
-                    if (!empty($row["Image_URL"])) {
-                        echo "<img src='" . htmlspecialchars($row["Image_URL"]) . "' alt='" . htmlspecialchars($row["Name"]) . "' class='product-image'>";
-                    }
-                
-                    // WRAP THE TEXT CONTENT IN product-info
-                    echo "<div class='product-info'>"; 
-                        
-                        echo "<h2>" . htmlspecialchars($row["Name"]) . "</h2>";
-                        echo "<p>" . htmlspecialchars($row["Description"]) . "</p>";
-                        echo "<span class='price'>$" . number_format($row["Price"], 2) . "</span>";
-                        
-                        // Add to Cart Button 
-                        echo "<button class='add-to-cart-btn'>Add to Cart</button>";
+<?php if ($recent): ?>
+<section class="sec"><div class="sh"><h2>Recently viewed</h2></div>
+<button class="sa l" aria-label="Scroll left">‹</button><button class="sa r" aria-label="Scroll right">›</button>
+<div class="row"><?php foreach ($recent as $p) echo card($p); ?></div></section>
+<?php endif; ?>
 
-                    echo "</div>"; // CLOSE product-info
-                echo "</div>"; // CLOSE product-item
-            }
-            
-            echo "</div>"; // CLOSE product-grid
-            
-        } else {
-            // Displayed when no products are found (e.g., when search yields nothing)
-            echo "<p>No products found yet. Start adding more!</p>";
-        }
-
-        $conn->close(); // Close the database connection
-        ?>
-
-    </div>
-    <script src="app.js"></script>
-</body>
-</html>
+<section class="sec"><div class="sh"><h2>Picked for you</h2><a href="category.php">See all</a></div>
+<div class="grid"><?php foreach ($all as $p) echo card($p); ?></div></section>
+<?php endif; ?>
+<?php include 'footer.php'; ?>
